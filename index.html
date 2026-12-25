@@ -2,7 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="description" content="Interactive LA28 Car-Free Olympics Map for the Downtown Long Beach Hub — day-by-day Metro rail, Games shuttle, walking, and Anaheim transfer routes for Jul 18–20, 2028." />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f172a'/%3E%3Ccircle cx='10' cy='11' r='4' fill='%232563eb'/%3E%3Ccircle cx='22' cy='11' r='4' fill='%230d9488'/%3E%3Ccircle cx='10' cy='21' r='4' fill='%237c3aed'/%3E%3Ccircle cx='22' cy='21' r='4' fill='%23e11d48'/%3E%3C/svg%3E" />
   <title>LA28 Car-Free Olympics Map — Downtown Long Beach Hub</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
@@ -16,8 +20,13 @@
       --color-post: #7c3aed;
       --color-transit: #0f766e;
       --color-pois: #d97706;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
     }
-    * { box-sizing: border-box; }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    #searchInput::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
     html, body {
       margin: 0;
       padding: 0;
@@ -27,28 +36,38 @@
       background: #f8fafc;
       color: #0f172a;
       overflow: hidden;
+      overscroll-behavior: none;
     }
+    button, select, a { touch-action: manipulation; }
+
     #app {
       display: flex;
       flex-direction: column;
       height: 100vh;
-      width: 100vw;
+      height: 100dvh;
+      width: 100%;
       overflow: hidden;
+      padding-top: var(--safe-top);
     }
     #main {
       position: relative;
       display: flex;
       flex: 1;
-      min-height: 480px;
+      min-height: 0;
       overflow: hidden;
     }
     #map {
       flex: 1;
       width: 100%;
       height: 100%;
-      min-height: 480px;
+      min-height: 0;
       z-index: 1;
       background: #e2e8f0;
+    }
+
+    .sidebar-scroll {
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
     }
     .sidebar-scroll::-webkit-scrollbar { width: 6px; }
     .sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
@@ -57,41 +76,42 @@
 
     #sidebar {
       width: 365px;
-      max-width: 90vw;
+      max-width: 92vw;
       height: 100%;
       background: #ffffff;
       border-right: 1px solid #e2e8f0;
       display: flex;
       flex-direction: column;
       z-index: 20;
-      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), margin-left 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+      transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), margin-left 0.26s cubic-bezier(0.22, 1, 0.36, 1), height 0.24s cubic-bezier(0.22, 1, 0.36, 1);
       box-shadow: 2px 0 12px rgba(15, 23, 42, 0.06);
       flex-shrink: 0;
     }
     #sidebar.collapsed { margin-left: -365px; }
-    @media (max-width: 768px) {
-      #sidebar {
-        position: absolute;
-        top: 0;
-        left: 0;
-        bottom: 0;
-        margin-left: 0 !important;
-        transform: translateX(0);
-        box-shadow: 4px 0 24px rgba(15, 23, 42, 0.16);
-      }
-      #sidebar.collapsed { transform: translateX(-105%); }
-    }
 
+    #mobileSheetHeader { display: none; }
+    #mobileBottomDock { display: none; }
+    #mobileAreasTray { display: none; }
+
+    .pin-hit {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+    }
     .event-marker-wrap {
       position: relative;
       display: flex;
       align-items: center;
       justify-content: center;
+      width: 48px;
+      height: 48px;
     }
     .event-pulse {
       position: absolute;
-      width: 44px;
-      height: 44px;
+      width: 46px;
+      height: 46px;
       border-radius: 9999px;
       background: rgba(225, 29, 72, 0.28);
       animation: pulseRing 2.2s ease-out infinite;
@@ -114,7 +134,8 @@
       color: #ffffff;
       transition: transform 0.15s ease;
     }
-    .pin-badge:hover { transform: scale(1.12); }
+    .pin-hit:hover .pin-badge,
+    .event-marker-wrap:hover .pin-badge { transform: scale(1.12); }
 
     .route-arrow-icon {
       pointer-events: none;
@@ -132,29 +153,33 @@
     }
     .leaflet-popup-content {
       margin: 0 !important;
-      width: 285px !important;
+      width: min(296px, calc(100vw - 44px)) !important;
       font-family: 'Inter', system-ui, sans-serif;
     }
     .leaflet-popup-close-button {
       color: #475569 !important;
       top: 10px !important;
       right: 10px !important;
-      width: 24px !important;
-      height: 24px !important;
+      width: 28px !important;
+      height: 28px !important;
       display: flex !important;
       align-items: center;
       justify-content: center;
-      background: rgba(255,255,255,0.85) !important;
+      background: rgba(255,255,255,0.92) !important;
       border-radius: 9999px;
-      font-size: 16px !important;
+      font-size: 18px !important;
       font-weight: 600;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.15);
     }
     .leaflet-popup-close-button:hover {
       background: #f1f5f9 !important;
       color: #0f172a !important;
     }
 
-    .map-pill-bar { scrollbar-width: none; }
+    .map-pill-bar {
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
     .map-pill-bar::-webkit-scrollbar { display: none; }
 
     .toggle-dot {
@@ -178,13 +203,186 @@
     .transit-tooltip::before { display: none; }
 
     #backdrop { display: none; }
-    @media (max-width: 768px) {
+
+    /* User GPS dot */
+    .user-location-dot {
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #2563eb;
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.25), 0 2px 6px rgba(15, 23, 42, 0.3);
+    }
+
+    /* ---------- Mobile Enhancements (< 768px) ---------- */
+    @media (max-width: 767px) {
+      #appHeader {
+        padding: 8px 12px 7px 12px;
+        gap: 6px;
+      }
+      #toggleSidebarBtn { display: none; }
+      #headerRow2 { display: none; }
+
+      .day-btn {
+        min-height: 34px;
+        padding: 6px 12px !important;
+        font-size: 12px !important;
+      }
+
+      /* Transform sidebar into native-feeling draggable bottom sheet */
+      #sidebar {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        top: auto;
+        width: 100%;
+        max-width: 100%;
+        height: 70%;
+        max-height: calc(100% - 10px);
+        margin-left: 0 !important;
+        border-right: none;
+        border-top: 1px solid #e2e8f0;
+        border-radius: 20px 20px 0 0;
+        transform: translateY(0);
+        box-shadow: 0 -10px 32px rgba(15, 23, 42, 0.18);
+        padding-bottom: var(--safe-bottom);
+        z-index: 25;
+      }
+      #sidebar.sheet-expanded {
+        height: 92%;
+      }
+      #sidebar.dragging {
+        transition: none !important;
+      }
+      #sidebar.collapsed {
+        transform: translateY(105%);
+        pointer-events: none;
+      }
+
+      #mobileSheetHeader {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px 14px 4px 14px;
+        cursor: grab;
+        user-select: none;
+        touch-action: none;
+        flex-shrink: 0;
+      }
+      #mobileSheetHeader:active { cursor: grabbing; }
+
       #backdrop.visible {
         display: block;
         position: absolute;
         inset: 0;
-        background: rgba(15, 23, 42, 0.35);
-        z-index: 15;
+        background: rgba(15, 23, 42, 0.38);
+        backdrop-filter: blur(1px);
+        z-index: 18;
+      }
+
+      /* Floating thumb-zone dock at bottom of map */
+      #mobileBottomDock {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 4px;
+        position: absolute;
+        left: max(10px, var(--safe-left));
+        right: max(10px, var(--safe-right));
+        bottom: calc(10px + var(--safe-bottom));
+        z-index: 14;
+        background: rgba(255, 255, 255, 0.96);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border: 1px solid rgba(226, 232, 240, 0.95);
+        border-radius: 18px;
+        padding: 5px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+      }
+
+      /* Floating Areas / Quick-Zoom Tray above dock */
+      #mobileAreasTray.open {
+        display: block;
+        position: absolute;
+        left: max(10px, var(--safe-left));
+        right: max(10px, var(--safe-right));
+        bottom: calc(76px + var(--safe-bottom));
+        z-index: 16;
+        background: rgba(255, 255, 255, 0.97);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+        border: 1px solid #e2e8f0;
+        border-radius: 16px;
+        padding: 12px;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+      }
+
+      /* Legend card positioned cleanly above dock when opened on mobile */
+      #legendBox {
+        position: absolute;
+        left: max(10px, var(--safe-left));
+        right: max(10px, var(--safe-right));
+        bottom: calc(76px + var(--safe-bottom));
+        max-width: none !important;
+        z-index: 16;
+        border-radius: 16px;
+        padding: 12px 14px;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+      }
+      #showLegendBtn { display: none !important; }
+
+      /* Lift Leaflet bottom controls above the floating dock */
+      .leaflet-bottom {
+        bottom: calc(74px + var(--safe-bottom)) !important;
+      }
+      .leaflet-control-zoom a {
+        width: 36px !important;
+        height: 36px !important;
+        line-height: 36px !important;
+        font-size: 18px !important;
+      }
+      .leaflet-control-attribution {
+        max-width: 58vw;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 9px !important;
+        background: rgba(255, 255, 255, 0.72) !important;
+        border-radius: 6px;
+        margin-bottom: 2px !important;
+      }
+
+      /* Prevent iOS Safari input auto-zoom (must be >= 16px) */
+      #searchInput, #basemapSelect {
+        font-size: 16px !important;
+      }
+      #searchInput {
+        padding-top: 9px !important;
+        padding-bottom: 9px !important;
+      }
+
+      /* Larger touch targets for popup close button & sidebar tabs */
+      .leaflet-popup-close-button {
+        width: 34px !important;
+        height: 34px !important;
+        font-size: 20px !important;
+        top: 8px !important;
+        right: 8px !important;
+      }
+      #tabTimelineBtn, #tabPlacesBtn {
+        padding-top: 11px !important;
+        padding-bottom: 11px !important;
+        font-size: 13px !important;
+      }
+      .timeline-card {
+        padding: 12px !important;
+      }
+      .place-item {
+        padding: 10px 10px !important;
+      }
+      .filter-btn {
+        padding: 8px 10px !important;
+        font-size: 12px !important;
       }
     }
   </style>
@@ -192,12 +390,12 @@
 <body>
   <div id="app">
     <!-- Top Header & Day-by-Day Route Filter Bar -->
-    <header class="bg-white border-b border-slate-200 px-3 py-2 z-30 flex-shrink-0 shadow-sm space-y-2">
+    <header id="appHeader" class="bg-white border-b border-slate-200 px-3 py-2 z-30 flex-shrink-0 shadow-sm flex flex-col gap-2">
       <!-- Row 1: Title & Day Filters -->
       <div class="flex items-center justify-between gap-2 flex-wrap md:flex-nowrap">
-        <div class="flex items-center gap-2.5 min-w-0">
-          <button id="toggleSidebarBtn" type="button" title="Toggle sidebar"
-            class="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition flex-shrink-0">
+        <div class="flex items-center gap-2 min-w-0 flex-1 md:flex-initial">
+          <button id="toggleSidebarBtn" type="button" title="Toggle sidebar" aria-label="Toggle sidebar"
+            class="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition flex-shrink-0">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <line x1="3" y1="6" x2="21" y2="6"></line>
               <line x1="3" y1="12" x2="21" y2="12"></line>
@@ -212,7 +410,7 @@
                 <span class="w-2 h-2 rounded-full bg-purple-600"></span>
                 <span class="w-2 h-2 rounded-full bg-rose-500"></span>
               </span>
-              <h1 class="text-sm md:text-[15px] font-bold text-slate-900 truncate">LA28 Car-Free Olympics Map</h1>
+              <h1 class="text-[14px] md:text-[15px] font-bold text-slate-900 truncate">LA28 Car-Free Olympics Map</h1>
             </div>
             <p class="text-[10.5px] text-slate-500 truncate hidden sm:block">Downtown Long Beach hub · Traced day-by-day rail, shuttle &amp; transfer routes · Jul 18–20, 2028</p>
           </div>
@@ -236,30 +434,30 @@
         </nav>
       </div>
 
-      <!-- Row 2: Quick-Zoom Buttons & Alt Rail-Only Comparison Toggle -->
-      <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 overflow-x-auto map-pill-bar">
+      <!-- Row 2 (Desktop): Quick-Zoom Buttons & Alt Rail-Only Comparison Toggle -->
+      <div id="headerRow2" class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 overflow-x-auto map-pill-bar">
         <div id="quickZoomBar" class="flex items-center gap-1 flex-shrink-0">
           <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mr-1 hidden sm:inline">Zoom:</span>
-          <button type="button" data-zoom="dtlb" class="zoom-btn whitespace-nowrap px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800 text-white transition">
+          <button type="button" data-zoom="dtlb" class="zoom-btn whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-800 text-white transition">
             Downtown Long Beach
           </button>
-          <button type="button" data-zoom="carson" class="zoom-btn whitespace-nowrap px-2 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+          <button type="button" data-zoom="carson" class="zoom-btn whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
             Carson / South Bay
           </button>
-          <button type="button" data-zoom="expo" class="zoom-btn whitespace-nowrap px-2 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+          <button type="button" data-zoom="expo" class="zoom-btn whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
             Exposition Park / USC
           </button>
-          <button type="button" data-zoom="anaheim" class="zoom-btn whitespace-nowrap px-2 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+          <button type="button" data-zoom="anaheim" class="zoom-btn whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
             Anaheim / Disneyland
           </button>
-          <button type="button" data-zoom="all" class="zoom-btn whitespace-nowrap px-2 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+          <button type="button" data-zoom="all" class="zoom-btn whitespace-nowrap px-2.5 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
             All Locations
           </button>
         </div>
 
         <!-- Alternate Rail-Only Comparison Toggle -->
         <button id="toggleAltRailBtn" type="button" aria-pressed="false"
-          class="flex-shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-dashed border-red-300 bg-red-50/60 text-red-700 hover:bg-red-100 transition">
+          class="alt-rail-toggle flex-shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-dashed border-red-300 bg-red-50/60 text-red-700 hover:bg-red-100 transition">
           <span class="inline-block w-3 h-0 border-t-2 border-dashed border-red-600"></span>
           <span>Alt Rail-Only (LB &rarr; Anaheim)</span>
         </button>
@@ -270,8 +468,23 @@
     <div id="main">
       <div id="backdrop"></div>
 
-      <!-- Collapsible Sidebar Drawer -->
+      <!-- Collapsible Sidebar (Desktop) / Draggable Bottom Sheet (Mobile) -->
       <aside id="sidebar" aria-label="Schedule and locations">
+        <!-- Mobile Drag Handle & Close Bar -->
+        <div id="mobileSheetHeader">
+          <span class="w-9"></span>
+          <div class="flex flex-col items-center gap-1 py-1 flex-1">
+            <span class="w-10 h-1.5 rounded-full bg-slate-300"></span>
+          </div>
+          <button id="closeMobileSheetBtn" type="button" aria-label="Close panel"
+            class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+
         <!-- Tabs: Timeline / Places -->
         <div class="grid grid-cols-2 border-b border-slate-200 bg-slate-50 flex-shrink-0">
           <button id="tabTimelineBtn" type="button"
@@ -286,7 +499,7 @@
 
         <!-- Panel 1: Timeline / Schedule -->
         <div id="timelinePanel" class="flex-1 flex flex-col min-h-0">
-          <div class="px-3 py-2 bg-amber-50/90 border-b border-amber-200/80 text-[10.5px] text-amber-900 leading-snug flex-shrink-0">
+          <div class="px-3 py-2 bg-amber-50/90 border-b border-amber-200/80 text-[11px] md:text-[10.5px] text-amber-900 leading-snug flex-shrink-0">
             <strong>Estimates only:</strong> Departure buffers &amp; durations reflect typical LA Metro/Metrolink travel. Official LA28 Games-time GETS shuttle maps are not yet published.
           </div>
           <div id="timelineList" class="sidebar-scroll flex-1 overflow-y-auto p-3 space-y-4"></div>
@@ -296,31 +509,31 @@
         <div id="placesPanel" class="hidden flex-1 flex-col min-h-0">
           <div class="p-3 border-b border-slate-200 bg-slate-50/70 space-y-2.5 flex-shrink-0">
             <div class="relative">
-              <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <svg class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="11" cy="11" r="8"></circle>
                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
               </svg>
-              <input id="searchInput" type="text" placeholder="Search hotels, venues, stations..."
-                class="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition" />
-              <button id="clearSearchBtn" type="button" title="Clear search"
-                class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-sm leading-none">&times;</button>
+              <input id="searchInput" type="search" inputmode="search" placeholder="Search hotels, venues, stations..."
+                class="w-full pl-9 pr-9 py-1.5 text-xs bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition" />
+              <button id="clearSearchBtn" type="button" title="Clear search" aria-label="Clear search"
+                class="hidden absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 text-base leading-none">&times;</button>
             </div>
             <div>
               <div class="flex items-center justify-between mb-1.5">
                 <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Pin Layers</span>
-                <button id="showAllLayersBtn" type="button" class="text-[10px] font-medium text-sky-600 hover:text-sky-700">Show all</button>
+                <button id="showAllLayersBtn" type="button" class="text-[11px] font-semibold text-sky-600 hover:text-sky-700 py-0.5 px-1">Show all</button>
               </div>
               <div id="filterToggles" class="grid grid-cols-2 gap-1.5"></div>
-              <label class="mt-2 flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer select-none px-1">
-                <input id="toggleLines" type="checkbox" checked class="rounded border-slate-300 text-teal-600 focus:ring-teal-500" />
+              <label class="mt-2.5 flex items-center gap-2 text-xs md:text-[11px] text-slate-700 cursor-pointer select-none px-1 py-0.5">
+                <input id="toggleLines" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500" />
                 <span>Show route corridors on map</span>
               </label>
             </div>
           </div>
           <div id="placesList" class="sidebar-scroll flex-1 overflow-y-auto p-2.5 space-y-3"></div>
-          <div class="px-3 py-2 border-t border-slate-200 bg-slate-50 text-[10px] text-slate-500 flex items-center justify-between flex-shrink-0">
+          <div class="px-3 py-2 border-t border-slate-200 bg-slate-50 text-[11px] md:text-[10px] text-slate-500 flex items-center justify-between flex-shrink-0">
             <span id="visibleCount">31 locations shown</span>
-            <span>Click any item to zoom</span>
+            <span>Tap any item to zoom</span>
           </div>
         </div>
       </aside>
@@ -328,36 +541,80 @@
       <!-- Leaflet Map Container -->
       <div id="map"></div>
 
-      <!-- Floating Basemap Switcher -->
-      <div class="absolute top-3 right-3 z-10">
-        <div class="bg-white/95 backdrop-blur border border-slate-200 rounded-xl shadow-md p-1.5 flex items-center gap-1">
-          <span class="text-[10px] font-semibold text-slate-500 pl-1.5 pr-0.5 hidden sm:inline">Map:</span>
+      <!-- Floating Top-Right Map Controls (Basemap + Locate Me) -->
+      <div class="absolute top-2.5 right-2.5 z-10 flex items-center gap-1.5">
+        <div class="bg-white/95 backdrop-blur border border-slate-200 rounded-xl shadow-md px-2 py-1 flex items-center gap-1 h-9 md:h-auto">
+          <span class="text-[10px] font-semibold text-slate-500 pl-0.5 hidden sm:inline">Map:</span>
           <select id="basemapSelect" aria-label="Select basemap style"
             class="text-xs font-medium text-slate-700 bg-transparent pr-1 py-0.5 focus:outline-none cursor-pointer">
-            <option value="esriLight">Light Gray (Default)</option>
+            <option value="esriLight">Light Gray</option>
             <option value="esriStreet">Street Map</option>
             <option value="esriTopo">Topographic</option>
             <option value="esriImagery">Satellite</option>
           </select>
         </div>
+        <button id="locateMeBtn" type="button" title="Show my location" aria-label="Show my location"
+          class="w-9 h-9 bg-white/95 backdrop-blur border border-slate-200 rounded-xl shadow-md flex items-center justify-center text-slate-700 hover:bg-slate-50 active:scale-95 transition">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 2v3"></path>
+            <path d="M12 19v3"></path>
+            <path d="M2 12h3"></path>
+            <path d="M19 12h3"></path>
+            <circle cx="12" cy="12" r="7" stroke-opacity="0.35"></circle>
+          </svg>
+        </button>
       </div>
 
-      <!-- Floating Legend -->
-      <div id="legendBox" class="absolute bottom-4 right-3 z-10 bg-white/95 backdrop-blur border border-slate-200 rounded-xl shadow-md px-3 py-2.5 max-w-[250px] hidden sm:block">
-        <div class="flex items-center justify-between gap-3 mb-1.5">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Legend</span>
-          <button id="collapseLegendBtn" type="button" class="text-[10px] text-slate-400 hover:text-slate-700">Hide</button>
+      <!-- Mobile Quick-Zoom & Alt-Rail Floating Tray -->
+      <div id="mobileAreasTray" aria-label="Jump to area">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500">Jump to Area</span>
+          <button id="closeAreasTrayBtn" type="button" aria-label="Close areas tray"
+            class="w-7 h-7 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center text-base leading-none">&times;</button>
         </div>
-        <div id="legendContent" class="space-y-1 text-[10.5px] text-slate-700">
-          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded" style="background:#2563eb"></span><span>Day 1: A &rarr; E Line (USC)</span></div>
-          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded" style="background:#e11d48"></span><span>Day 1: Walk to LB Arena</span></div>
-          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded" style="background:#0d9488"></span><span>Day 2: A Line to Del Amo</span></div>
-          <div class="flex items-center gap-2"><span class="inline-block w-4 border-t-2 border-dashed" style="border-color:#0284c7"></span><span>Carson Spur (Games Shuttle)</span></div>
-          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded" style="background:#7c3aed"></span><span>Day 3: Direct Rideshare</span></div>
-          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded" style="background:#ea580c"></span><span>Day 3: Disney &harr; Honda Ctr</span></div>
-          <div class="flex items-center gap-2"><span class="inline-block w-4 border-t-2 border-dashed" style="border-color:#dc2626"></span><span>Alt Rail-Only (Union Sta)</span></div>
-          <div class="pt-1 mt-1 border-t border-slate-200 grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] text-slate-600">
-            <div class="flex items-center gap-1.5"><span class="toggle-dot" style="background:#e11d48"></span><span>Event Venue</span></div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button type="button" data-zoom="dtlb" class="zoom-btn px-3 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 text-white text-left transition">
+            Downtown LB
+          </button>
+          <button type="button" data-zoom="carson" class="zoom-btn px-3 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 text-left transition">
+            Carson / South Bay
+          </button>
+          <button type="button" data-zoom="expo" class="zoom-btn px-3 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 text-left transition">
+            Expo Park / USC
+          </button>
+          <button type="button" data-zoom="anaheim" class="zoom-btn px-3 py-2.5 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 text-left transition">
+            Anaheim / Disney
+          </button>
+          <button type="button" data-zoom="all" class="zoom-btn col-span-2 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700 text-center transition">
+            Fit All 31 Locations
+          </button>
+        </div>
+        <div class="mt-2.5 pt-2.5 border-t border-slate-100">
+          <button id="toggleAltRailBtnMobile" type="button" aria-pressed="false"
+            class="alt-rail-toggle w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold border border-dashed border-red-300 bg-red-50/70 text-red-700 transition">
+            <span class="inline-block w-3.5 h-0 border-t-2 border-dashed border-red-600"></span>
+            <span>Alt Rail-Only (LB &rarr; Anaheim via Union Sta)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Floating Legend (Desktop: bottom-right, Mobile: toggled above bottom dock) -->
+      <div id="legendBox" class="hidden md:block absolute bottom-4 right-3 z-10 bg-white/95 backdrop-blur border border-slate-200 rounded-xl shadow-md px-3 py-2.5 max-w-[255px]">
+        <div class="flex items-center justify-between gap-3 mb-2">
+          <span class="text-[11px] md:text-[10px] font-bold uppercase tracking-wider text-slate-600">Map Legend</span>
+          <button id="collapseLegendBtn" type="button" class="text-xs md:text-[10px] font-semibold text-slate-500 hover:text-slate-800 px-1.5 py-0.5 rounded-md bg-slate-100 md:bg-transparent">Hide</button>
+        </div>
+        <div id="legendContent" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-x-3 gap-y-1.5 md:gap-y-1 text-xs md:text-[10.5px] text-slate-700">
+          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded flex-shrink-0" style="background:#2563eb"></span><span>Day 1: A &rarr; E Line (USC)</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded flex-shrink-0" style="background:#e11d48"></span><span>Day 1: Walk to LB Arena</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded flex-shrink-0" style="background:#0d9488"></span><span>Day 2: A Line to Del Amo</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 border-t-2 border-dashed flex-shrink-0" style="border-color:#0284c7"></span><span>Carson Spur (Games Shuttle)</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded flex-shrink-0" style="background:#7c3aed"></span><span>Day 3: Direct Rideshare</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded flex-shrink-0" style="background:#ea580c"></span><span>Day 3: Disney &harr; Honda Ctr</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 border-t-2 border-dashed flex-shrink-0" style="border-color:#dc2626"></span><span>Alt Rail-Only (Union Sta)</span></div>
+          <div class="col-span-full pt-1.5 mt-1 border-t border-slate-200 grid grid-cols-2 gap-x-2 gap-y-1.5 text-[11px] md:text-[10px] text-slate-600">
+            <div class="flex items-center gap-1.5"><span class="toggle-dot" style="background:#e11d48"></span><span>Event Venue (5)</span></div>
             <div class="flex items-center gap-1.5"><span class="toggle-dot" style="background:#0284c7"></span><span>Hotel (9)</span></div>
             <div class="flex items-center gap-1.5"><span class="toggle-dot" style="background:#0f766e"></span><span>Transit (9)</span></div>
             <div class="flex items-center gap-1.5"><span class="toggle-dot" style="background:#d97706"></span><span>LB POI (8)</span></div>
@@ -368,6 +625,49 @@
         class="hidden absolute bottom-4 right-3 z-10 bg-white/95 backdrop-blur border border-slate-200 rounded-full shadow-md px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
         Legend
       </button>
+
+      <!-- Mobile Thumb-Zone Bottom Navigation Dock -->
+      <nav id="mobileBottomDock" aria-label="Mobile map navigation">
+        <button id="dockScheduleBtn" type="button"
+          class="flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl text-[11px] font-semibold text-slate-700 hover:bg-slate-100 active:bg-slate-200/70 transition">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+          <span>Schedule</span>
+        </button>
+        <button id="dockPlacesBtn" type="button"
+          class="flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl text-[11px] font-semibold text-slate-700 hover:bg-slate-100 active:bg-slate-200/70 transition">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+            <circle cx="12" cy="10" r="3"></circle>
+          </svg>
+          <span>Places (31)</span>
+        </button>
+        <button id="dockAreasBtn" type="button"
+          class="flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl text-[11px] font-semibold text-slate-700 hover:bg-slate-100 active:bg-slate-200/70 transition">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon>
+            <line x1="9" y1="3" x2="9" y2="18"></line>
+            <line x1="15" y1="6" x2="15" y2="21"></line>
+          </svg>
+          <span>Areas</span>
+        </button>
+        <button id="dockLegendBtn" type="button"
+          class="flex flex-col items-center justify-center gap-0.5 py-2 rounded-xl text-[11px] font-semibold text-slate-700 hover:bg-slate-100 active:bg-slate-200/70 transition">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="8" y1="6" x2="21" y2="6"></line>
+            <line x1="8" y1="12" x2="21" y2="12"></line>
+            <line x1="8" y1="18" x2="21" y2="18"></line>
+            <circle cx="4" cy="6" r="1.5" fill="currentColor"></circle>
+            <circle cx="4" cy="12" r="1.5" fill="currentColor"></circle>
+            <circle cx="4" cy="18" r="1.5" fill="currentColor"></circle>
+          </svg>
+          <span>Legend</span>
+        </button>
+      </nav>
     </div>
   </div>
 
@@ -774,26 +1074,44 @@
       return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>';
     }
 
+    const isTouchDevice = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+    function isMobile() { return window.innerWidth < 768; }
+
+    function getFitOptions(extra) {
+      return Object.assign({
+        paddingTopLeft: isMobile() ? [22, 22] : [50, 50],
+        paddingBottomRight: isMobile() ? [22, 98] : [50, 50]
+      }, extra || {});
+    }
+
+    function getPopupOptions() {
+      return {
+        maxWidth: 300,
+        autoPanPaddingTopLeft: L.point(14, 14),
+        autoPanPaddingBottomRight: isMobile() ? L.point(14, 92) : L.point(14, 24)
+      };
+    }
+
     function createPinIcon(loc) {
       if (loc.category === 'events') {
         const bg = loc.isSpecial ? '#7c3aed' : '#e11d48';
         const pulseCls = loc.isSpecial ? 'event-pulse disney' : 'event-pulse';
         return L.divIcon({
           className: '',
-          html: `<div class="event-marker-wrap"><div class="${pulseCls}"></div><div class="pin-badge" style="width:34px;height:34px;background:${bg};position:relative;z-index:2;">${iconSvg('events', loc.isSpecial)}</div></div>`,
-          iconSize: [44, 44],
-          iconAnchor: [22, 22],
-          popupAnchor: [0, -18]
+          html: `<div class="event-marker-wrap"><div class="${pulseCls}"></div><div class="pin-badge" style="width:36px;height:36px;background:${bg};position:relative;z-index:2;">${iconSvg('events', loc.isSpecial)}</div></div>`,
+          iconSize: [48, 48],
+          iconAnchor: [24, 24],
+          popupAnchor: [0, -20]
         });
       }
       const color = CATEGORIES[loc.category].color;
-      const size = loc.category === 'hotels' ? 28 : 26;
+      const size = loc.category === 'hotels' ? 30 : 28;
       return L.divIcon({
         className: '',
-        html: `<div class="pin-badge" style="width:${size}px;height:${size}px;background:${color};">${iconSvg(loc.category, false)}</div>`,
-        iconSize: [size, size],
-        iconAnchor: [size / 2, size / 2],
-        popupAnchor: [0, -size / 2 - 2]
+        html: `<div class="pin-hit"><div class="pin-badge" style="width:${size}px;height:${size}px;background:${color};">${iconSvg(loc.category, false)}</div></div>`,
+        iconSize: [44, 44],
+        iconAnchor: [22, 22],
+        popupAnchor: [0, -16]
       });
     }
 
@@ -801,6 +1119,7 @@
       const cat = CATEGORIES[loc.category];
       const accentColor = loc.isSpecial ? '#7c3aed' : cat.color;
       const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc.name + ', ' + loc.address)}`;
+      const transitDirUrl = `https://www.google.com/maps/dir/?api=1&destination=${loc.lat},${loc.lng}&travelmode=transit`;
 
       let badges = `<span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:700;letter-spacing:0.02em;text-transform:uppercase;background:rgba(255,255,255,0.22);color:#fff;">${cat.label}</span>`;
       if (loc.rating) {
@@ -811,33 +1130,51 @@
       }
 
       const eventBanner = loc.eventBadge
-        ? `<div style="margin-bottom:8px;padding:6px 10px;border-radius:8px;background:${loc.isSpecial ? '#f5f3ff' : '#fff1f2'};border:1px solid ${loc.isSpecial ? '#ddd6fe' : '#fecdd3'};color:${loc.isSpecial ? '#5b21b6' : '#9f1239'};font-size:11px;font-weight:700;">${loc.eventBadge}</div>`
+        ? `<div style="margin-bottom:8px;padding:7px 10px;border-radius:8px;background:${loc.isSpecial ? '#f5f3ff' : '#fff1f2'};border:1px solid ${loc.isSpecial ? '#ddd6fe' : '#fecdd3'};color:${loc.isSpecial ? '#5b21b6' : '#9f1239'};font-size:12px;font-weight:700;">${loc.eventBadge}</div>`
         : '';
 
       const subHtml = loc.subLabel
-        ? `<div style="font-size:11px;color:#475569;font-weight:500;margin-top:2px;">${loc.subLabel}</div>`
+        ? `<div style="font-size:12px;color:#475569;font-weight:500;margin-top:2px;">${loc.subLabel}</div>`
         : '';
 
       return `
         <div>
-          <div style="background:${accentColor};padding:11px 14px 10px 14px;color:#fff;">
-            <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;padding-right:18px;">${badges}</div>
-            <div style="font-size:14px;font-weight:700;line-height:1.25;">${loc.name}</div>
+          <div style="background:${accentColor};padding:12px 14px 11px 14px;color:#fff;">
+            <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;padding-right:28px;">${badges}</div>
+            <div style="font-size:15px;font-weight:700;line-height:1.25;">${loc.name}</div>
           </div>
-          <div style="padding:11px 14px 13px 14px;background:#fff;">
+          <div style="padding:12px 14px 13px 14px;background:#fff;">
             ${eventBanner}
             ${subHtml}
-            <div style="font-size:11px;color:#334155;margin-top:${loc.subLabel ? '5px' : '0'};line-height:1.35;">${loc.address}</div>
-            <div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:11px;color:#334155;line-height:1.4;">
+            <div style="font-size:12px;color:#334155;margin-top:${loc.subLabel ? '5px' : '0'};line-height:1.4;">${loc.address}</div>
+            <div style="margin-top:8px;padding:8px 10px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#334155;line-height:1.45;">
               <strong style="color:#0f172a;">Car-free tip:</strong> ${loc.note}
             </div>
-            <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
-              <span style="font-size:10px;color:#94a3b8;font-family:ui-monospace,monospace;">${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}</span>
+            <div style="margin-top:11px;display:flex;align-items:center;gap:7px;">
+              <a href="${transitDirUrl}" target="_blank" rel="noopener noreferrer"
+                style="flex:1;display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:8px 10px;border-radius:9px;background:#0f172a;color:#fff;font-size:12px;font-weight:600;text-decoration:none;">
+                Transit Directions &#8599;
+              </a>
               <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer"
-                style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;background:#0f172a;color:#fff;font-size:11px;font-weight:600;text-decoration:none;">
-                Google Maps &#8599;
+                style="display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:8px 10px;border-radius:9px;background:#f1f5f9;border:1px solid #cbd5e1;color:#0f172a;font-size:12px;font-weight:600;text-decoration:none;">
+                Maps &#8599;
               </a>
             </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildRoutePopupHtml(title, subtitle, detail, color) {
+      return `
+        <div>
+          <div style="background:${color};padding:10px 38px 10px 14px;color:#fff;">
+            <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;opacity:0.9;">Transit Corridor</div>
+            <div style="font-size:13.5px;font-weight:700;line-height:1.3;margin-top:2px;">${title}</div>
+          </div>
+          <div style="padding:10px 14px 12px 14px;background:#fff;font-size:12px;color:#334155;line-height:1.45;">
+            ${subtitle ? `<div style="font-weight:600;color:#0f172a;margin-bottom:4px;">${subtitle}</div>` : ''}
+            <div>${detail}</div>
           </div>
         </div>
       `;
@@ -857,7 +1194,7 @@
       const marker = L.marker([loc.lat, loc.lng], {
         icon: createPinIcon(loc),
         zIndexOffset: loc.category === 'events' ? 1000 : (loc.category === 'transit' ? 300 : 100)
-      }).bindPopup(buildPopupHtml(loc), { maxWidth: 295 });
+      }).bindPopup(() => buildPopupHtml(loc), getPopupOptions());
       marker.addTo(categoryLayers[loc.category]);
       markerById[loc.id] = marker;
     });
@@ -877,17 +1214,23 @@
         seg.coords.forEach(c => allLegCoords.push(c));
         const poly = L.polyline(seg.coords, {
           color: seg.color,
-          weight: seg.weight,
+          weight: isTouchDevice ? Math.max(seg.weight + 1, 5) : seg.weight,
           opacity: 0.85,
           dashArray: seg.dashArray || undefined,
           lineJoin: 'round',
           lineCap: 'round'
         });
-        poly.bindTooltip(`<strong>${seg.label}</strong><br/>${leg.time} · ${leg.duration}`, {
-          sticky: true,
-          className: 'transit-tooltip',
-          direction: 'top'
-        });
+        if (!isTouchDevice) {
+          poly.bindTooltip(`<strong>${seg.label}</strong><br/>${leg.time} · ${leg.duration}`, {
+            sticky: true,
+            className: 'transit-tooltip',
+            direction: 'top'
+          });
+        }
+        poly.bindPopup(
+          () => buildRoutePopupHtml(seg.label, `${leg.time} · ${leg.duration}`, `${leg.transfer}. ${leg.summary}`, seg.color),
+          getPopupOptions()
+        );
         poly.addTo(layer);
         addArrowheads(seg.coords, seg.color, layer, seg.arrowAt);
       });
@@ -896,28 +1239,44 @@
 
     // Subtle C/K Line LAX Airport link indicator (always subtle reference)
     const laxLink = L.layerGroup().addTo(map);
-    L.polyline([[33.9500, -118.3783], [33.9282, -118.2380]], {
+    const laxPoly = L.polyline([[33.9500, -118.3783], [33.9282, -118.2380]], {
       color: '#16a34a',
-      weight: 2.5,
-      opacity: 0.5,
+      weight: isTouchDevice ? 4 : 2.5,
+      opacity: 0.55,
       dashArray: '5, 6'
-    }).bindTooltip('<strong>Metro C / K Line Link</strong><br/>LAX/Metro Transit Center ↔ Willowbrook/Rosa Parks (A Line transfer)', {
-      sticky: true,
-      className: 'transit-tooltip'
-    }).addTo(laxLink);
+    });
+    if (!isTouchDevice) {
+      laxPoly.bindTooltip('<strong>Metro C / K Line Link</strong><br/>LAX/Metro Transit Center ↔ Willowbrook/Rosa Parks (A Line transfer)', {
+        sticky: true,
+        className: 'transit-tooltip'
+      });
+    }
+    laxPoly.bindPopup(
+      () => buildRoutePopupHtml('Metro C / K Line Link', 'Airport Rail Connector', 'Connects LAX/Metro Transit Center east to Willowbrook/Rosa Parks for the Metro A Line south to Downtown Long Beach.', '#16a34a'),
+      getPopupOptions()
+    );
+    laxPoly.addTo(laxLink);
 
     // Alternate Rail-Only Comparison Layer (hidden by default until toggled)
     const altRailLayer = L.layerGroup();
-    L.polyline(ALT_RAIL_ROUTE.coords, {
+    const altRailPoly = L.polyline(ALT_RAIL_ROUTE.coords, {
       color: ALT_RAIL_ROUTE.color,
-      weight: 4,
+      weight: isTouchDevice ? 5 : 4,
       opacity: 0.9,
       dashArray: '7, 8',
       lineJoin: 'round'
-    }).bindTooltip(`<strong>${ALT_RAIL_ROUTE.label}</strong><br/>${ALT_RAIL_ROUTE.desc}`, {
-      sticky: true,
-      className: 'transit-tooltip'
-    }).addTo(altRailLayer);
+    });
+    if (!isTouchDevice) {
+      altRailPoly.bindTooltip(`<strong>${ALT_RAIL_ROUTE.label}</strong><br/>${ALT_RAIL_ROUTE.desc}`, {
+        sticky: true,
+        className: 'transit-tooltip'
+      });
+    }
+    altRailPoly.bindPopup(
+      () => buildRoutePopupHtml('Alt Rail-Only (LB → Anaheim)', 'A Line → Union Station → Metrolink OC Line', ALT_RAIL_ROUTE.desc, ALT_RAIL_ROUTE.color),
+      getPopupOptions()
+    );
+    altRailPoly.addTo(altRailLayer);
     addArrowheads(ALT_RAIL_ROUTE.coords, ALT_RAIL_ROUTE.color, altRailLayer, [0.22, 0.55, 0.82]);
 
     const allBounds = L.latLngBounds(LOCATIONS.map(l => [l.lat, l.lng]));
@@ -931,6 +1290,8 @@
     let activeDay = 'all';
     let showAltRail = false;
     let searchQuery = '';
+    let activeTab = 'timeline';
+    let mobileLegendOpen = false;
 
     const sidebar = document.getElementById('sidebar');
     const backdrop = document.getElementById('backdrop');
@@ -944,29 +1305,123 @@
     const visibleCountEl = document.getElementById('visibleCount');
     const searchInput = document.getElementById('searchInput');
     const clearSearchBtn = document.getElementById('clearSearchBtn');
-    const toggleAltRailBtn = document.getElementById('toggleAltRailBtn');
+    const legendBox = document.getElementById('legendBox');
+    const showLegendBtn = document.getElementById('showLegendBtn');
+    const mobileAreasTray = document.getElementById('mobileAreasTray');
+    const mobileSheetHeader = document.getElementById('mobileSheetHeader');
 
-    function isMobile() { return window.innerWidth <= 768; }
+    const dockScheduleBtn = document.getElementById('dockScheduleBtn');
+    const dockPlacesBtn = document.getElementById('dockPlacesBtn');
+    const dockAreasBtn = document.getElementById('dockAreasBtn');
+    const dockLegendBtn = document.getElementById('dockLegendBtn');
+
     if (isMobile()) sidebar.classList.add('collapsed');
+
+    function setDockButtonActive(btn, active) {
+      if (!btn) return;
+      btn.classList.toggle('bg-slate-900', active);
+      btn.classList.toggle('text-white', active);
+      btn.classList.toggle('text-slate-700', !active);
+      btn.classList.toggle('hover:bg-slate-100', !active);
+    }
+
+    function updateDockStates() {
+      const sheetOpen = isMobile() && !sidebar.classList.contains('collapsed');
+      const areasOpen = mobileAreasTray.classList.contains('open');
+      setDockButtonActive(dockScheduleBtn, sheetOpen && activeTab === 'timeline');
+      setDockButtonActive(dockPlacesBtn, sheetOpen && activeTab === 'places');
+      setDockButtonActive(dockAreasBtn, areasOpen);
+      setDockButtonActive(dockLegendBtn, mobileLegendOpen);
+    }
+
+    function closeMobileOverlays() {
+      mobileAreasTray.classList.remove('open');
+      if (isMobile() && mobileLegendOpen) {
+        mobileLegendOpen = false;
+        legendBox.classList.add('hidden');
+      }
+      updateDockStates();
+    }
 
     function setSidebarOpen(open) {
       if (open) {
+        if (isMobile()) closeMobileOverlays();
         sidebar.classList.remove('collapsed');
+        sidebar.style.transform = '';
         if (isMobile()) backdrop.classList.add('visible');
       } else {
         sidebar.classList.add('collapsed');
+        sidebar.classList.remove('sheet-expanded');
+        sidebar.style.transform = '';
         backdrop.classList.remove('visible');
       }
-      setTimeout(() => map.invalidateSize(), 260);
+      updateDockStates();
+      setTimeout(() => map.invalidateSize(), 270);
     }
 
     document.getElementById('toggleSidebarBtn').addEventListener('click', () => {
       setSidebarOpen(sidebar.classList.contains('collapsed'));
     });
+    document.getElementById('closeMobileSheetBtn').addEventListener('click', () => {
+      setSidebarOpen(false);
+    });
     backdrop.addEventListener('click', () => setSidebarOpen(false));
+
+    // Mobile Bottom Sheet Touch Drag & Tap-to-Expand
+    let dragStartY = 0;
+    let dragCurrentY = 0;
+    let isDraggingSheet = false;
+    let dragMoved = false;
+
+    mobileSheetHeader.addEventListener('pointerdown', (e) => {
+      if (!isMobile() || e.target.closest('#closeMobileSheetBtn')) return;
+      isDraggingSheet = true;
+      dragMoved = false;
+      dragStartY = e.clientY;
+      dragCurrentY = e.clientY;
+      sidebar.classList.add('dragging');
+      mobileSheetHeader.setPointerCapture(e.pointerId);
+    });
+
+    mobileSheetHeader.addEventListener('pointermove', (e) => {
+      if (!isDraggingSheet) return;
+      dragCurrentY = e.clientY;
+      const dy = dragCurrentY - dragStartY;
+      if (Math.abs(dy) > 6) dragMoved = true;
+      if (dy > 0) {
+        sidebar.style.transform = `translateY(${dy}px)`;
+      } else {
+        sidebar.style.transform = `translateY(${Math.max(dy * 0.25, -24)}px)`;
+      }
+    });
+
+    function endSheetDrag() {
+      if (!isDraggingSheet) return;
+      isDraggingSheet = false;
+      sidebar.classList.remove('dragging');
+      const dy = dragCurrentY - dragStartY;
+      sidebar.style.transform = '';
+
+      if (!dragMoved) {
+        sidebar.classList.toggle('sheet-expanded');
+        return;
+      }
+      if (dy > 80) {
+        if (sidebar.classList.contains('sheet-expanded') && dy < 180) {
+          sidebar.classList.remove('sheet-expanded');
+        } else {
+          setSidebarOpen(false);
+        }
+      } else if (dy < -45) {
+        sidebar.classList.add('sheet-expanded');
+      }
+    }
+    mobileSheetHeader.addEventListener('pointerup', endSheetDrag);
+    mobileSheetHeader.addEventListener('pointercancel', endSheetDrag);
 
     // Sidebar Tabs
     function setTab(tab) {
+      activeTab = tab;
       if (tab === 'timeline') {
         tabTimelineBtn.classList.add('border-slate-900', 'text-slate-900', 'bg-white');
         tabTimelineBtn.classList.remove('border-transparent', 'text-slate-500');
@@ -986,9 +1441,54 @@
         timelinePanel.classList.add('hidden');
         timelinePanel.classList.remove('flex');
       }
+      updateDockStates();
     }
     tabTimelineBtn.addEventListener('click', () => setTab('timeline'));
     tabPlacesBtn.addEventListener('click', () => setTab('places'));
+
+    // Mobile Bottom Dock Handlers
+    dockScheduleBtn.addEventListener('click', () => {
+      const alreadyOpen = !sidebar.classList.contains('collapsed') && activeTab === 'timeline';
+      setTab('timeline');
+      setSidebarOpen(!alreadyOpen);
+    });
+    dockPlacesBtn.addEventListener('click', () => {
+      const alreadyOpen = !sidebar.classList.contains('collapsed') && activeTab === 'places';
+      setTab('places');
+      setSidebarOpen(!alreadyOpen);
+    });
+    dockAreasBtn.addEventListener('click', () => {
+      const willOpen = !mobileAreasTray.classList.contains('open');
+      setSidebarOpen(false);
+      closeMobileOverlays();
+      if (willOpen) mobileAreasTray.classList.add('open');
+      updateDockStates();
+    });
+    document.getElementById('closeAreasTrayBtn').addEventListener('click', () => {
+      mobileAreasTray.classList.remove('open');
+      updateDockStates();
+    });
+    dockLegendBtn.addEventListener('click', () => {
+      const willOpen = !mobileLegendOpen;
+      setSidebarOpen(false);
+      closeMobileOverlays();
+      mobileLegendOpen = willOpen;
+      legendBox.classList.toggle('hidden', !willOpen);
+      updateDockStates();
+    });
+
+    // Tapping map dismisses floating mobile trays
+    map.on('click', () => {
+      if (isMobile()) closeMobileOverlays();
+    });
+
+    // Escape key closes overlays / mobile sheet
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeMobileOverlays();
+        if (isMobile()) setSidebarOpen(false);
+      }
+    });
 
     // Day-by-Day Filter Logic
     const DAY_META = {
@@ -1026,9 +1526,9 @@
 
       if (autoFit) {
         if (day === 'all') {
-          map.fitBounds(allBounds, { padding: [45, 45] });
+          map.fitBounds(allBounds, getFitOptions());
         } else if (dayBounds[day]) {
-          map.fitBounds(dayBounds[day], { padding: [55, 55] });
+          map.fitBounds(dayBounds[day], getFitOptions());
         }
       }
 
@@ -1036,25 +1536,42 @@
     }
 
     document.querySelectorAll('.day-btn').forEach(btn => {
-      btn.addEventListener('click', () => applyDayFilter(btn.dataset.day, true));
+      btn.addEventListener('click', () => {
+        applyDayFilter(btn.dataset.day, true);
+        if (isMobile()) closeMobileOverlays();
+      });
     });
 
-    // Alt Rail-Only Comparison Toggle
-    toggleAltRailBtn.addEventListener('click', () => {
+    // Alt Rail-Only Comparison Toggle (synced between desktop, mobile tray, and Day 3 card)
+    function toggleAltRail(closeSheetOnMobile) {
       showAltRail = !showAltRail;
-      toggleAltRailBtn.setAttribute('aria-pressed', String(showAltRail));
+      document.querySelectorAll('.alt-rail-toggle').forEach(btn => {
+        btn.setAttribute('aria-pressed', String(showAltRail));
+        if (showAltRail) {
+          btn.classList.remove('bg-red-50/60', 'bg-red-50/70', 'text-red-700');
+          btn.classList.add('bg-red-600', 'text-white', 'border-red-600');
+        } else {
+          btn.classList.add('bg-red-50/60', 'text-red-700');
+          btn.classList.remove('bg-red-600', 'text-white', 'border-red-600');
+        }
+      });
+
       if (showAltRail) {
         altRailLayer.addTo(map);
-        toggleAltRailBtn.classList.remove('bg-red-50/60', 'text-red-700');
-        toggleAltRailBtn.classList.add('bg-red-600', 'text-white', 'border-red-600');
         const b = L.latLngBounds(ALT_RAIL_ROUTE.coords);
-        map.fitBounds(b, { padding: [50, 50] });
+        map.fitBounds(b, getFitOptions());
+        if (isMobile()) {
+          closeMobileOverlays();
+          if (closeSheetOnMobile) setSidebarOpen(false);
+        }
       } else {
         map.removeLayer(altRailLayer);
-        toggleAltRailBtn.classList.add('bg-red-50/60', 'text-red-700');
-        toggleAltRailBtn.classList.remove('bg-red-600', 'text-white', 'border-red-600');
       }
       renderTimeline();
+    }
+
+    document.querySelectorAll('.alt-rail-toggle').forEach(btn => {
+      btn.addEventListener('click', () => toggleAltRail(false));
     });
 
     // Render Timeline Tab
@@ -1066,43 +1583,44 @@
 
         const cards = legs.map(leg => {
           const badges = leg.modes.map(m =>
-            `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-bold" style="background:${m.bg};color:${m.color}">${m.label}</span>`
+            `<span class="px-1.5 py-0.5 rounded text-[10px] md:text-[9.5px] font-bold" style="background:${m.bg};color:${m.color}">${m.label}</span>`
           ).join('');
 
           return `
             <button type="button" data-leg="${leg.id}" data-focus="${leg.focusPin}"
-              class="timeline-card w-full text-left p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm transition space-y-1.5">
+              class="timeline-card w-full text-left p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm active:scale-[0.99] transition space-y-1.5">
               <div class="flex items-start justify-between gap-2">
-                <span class="text-[11.5px] font-bold text-slate-900 leading-snug">${leg.title}</span>
+                <span class="text-[13px] md:text-[11.5px] font-bold text-slate-900 leading-snug">${leg.title}</span>
               </div>
               <div class="flex flex-wrap items-center gap-1">${badges}</div>
-              <div class="flex items-center justify-between text-[10.5px] font-medium text-slate-600">
+              <div class="flex items-center justify-between text-xs md:text-[10.5px] font-medium text-slate-600">
                 <span>${leg.time}</span>
                 <span class="text-slate-400">&middot; ${leg.duration}</span>
               </div>
-              <div class="text-[10.5px] font-semibold px-2 py-1 rounded-md" style="background:${meta.soft};color:${meta.text};">
+              <div class="text-xs md:text-[10.5px] font-semibold px-2 py-1 rounded-md" style="background:${meta.soft};color:${meta.text};">
                 ${leg.eventTime}
               </div>
-              <p class="text-[10.5px] text-slate-500 leading-relaxed">${leg.summary}</p>
+              <p class="text-xs md:text-[10.5px] text-slate-500 leading-relaxed">${leg.summary}</p>
             </button>
           `;
         }).join('');
 
         const altCallout = (dayKey === 'day3') ? `
-          <div class="p-2.5 rounded-xl border border-dashed ${showAltRail ? 'border-red-400 bg-red-50' : 'border-red-200 bg-red-50/40'} text-[10.5px] text-red-900 leading-snug">
-            <div class="font-bold flex items-center justify-between gap-1 mb-0.5">
+          <button type="button" id="timelineAltRailCard"
+            class="w-full text-left p-3 md:p-2.5 rounded-xl border border-dashed ${showAltRail ? 'border-red-500 bg-red-50' : 'border-red-200 bg-red-50/40 hover:bg-red-50/80'} text-xs md:text-[10.5px] text-red-900 leading-snug transition active:scale-[0.99]">
+            <div class="font-bold flex items-center justify-between gap-2 mb-1">
               <span>Rail-Only Comparison (Union Station)</span>
-              <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-white border border-red-200 text-red-700">${showAltRail ? 'Shown on map' : 'Toggle above'}</span>
+              <span class="text-[10px] md:text-[9.5px] px-2 py-0.5 rounded-full font-semibold flex-shrink-0 ${showAltRail ? 'bg-red-600 text-white' : 'bg-white border border-red-200 text-red-700'}">${showAltRail ? 'Shown on map' : 'Tap to show'}</span>
             </div>
             <p class="text-red-800/90">A Line &rarr; Union Station &rarr; Metrolink OC Line &rarr; ARTIC takes ~1 hr 50 min–2 hr 20 min with luggage transfers, compared to ~40–50 min via one direct rideshare.</p>
-          </div>
+          </button>
         ` : '';
 
         return `
           <section class="space-y-2">
-            <div class="px-2.5 py-1.5 rounded-lg border" style="background:${meta.soft};border-color:${meta.border};">
-              <div class="text-[11px] font-bold" style="color:${meta.text};">${meta.label}</div>
-              <div class="text-[10px] text-slate-600">${meta.sub}</div>
+            <div class="px-3 py-2 md:px-2.5 md:py-1.5 rounded-lg border" style="background:${meta.soft};border-color:${meta.border};">
+              <div class="text-xs md:text-[11px] font-bold" style="color:${meta.text};">${meta.label}</div>
+              <div class="text-[11px] md:text-[10px] text-slate-600">${meta.sub}</div>
             </div>
             <div class="space-y-2">${cards}${altCallout}</div>
           </section>
@@ -1116,17 +1634,22 @@
           const legId = btn.dataset.leg;
           const focusId = btn.dataset.focus;
           const b = legBoundsById[legId];
+          if (isMobile()) setSidebarOpen(false);
           if (b) {
-            map.fitBounds(b, { padding: [60, 60], maxZoom: 15 });
+            map.fitBounds(b, getFitOptions({ maxZoom: 15 }));
           }
           setTimeout(() => {
             if (focusId && markerById[focusId]) {
               markerById[focusId].openPopup();
             }
-          }, 400);
-          if (isMobile()) setSidebarOpen(false);
+          }, 420);
         });
       });
+
+      const timelineAltCard = document.getElementById('timelineAltRailCard');
+      if (timelineAltCard) {
+        timelineAltCard.addEventListener('click', () => toggleAltRail(true));
+      }
     }
 
     // Render Places Tab Filters & List
@@ -1191,20 +1714,20 @@
         const rows = items.map(item => {
           const accent = item.isSpecial ? '#7c3aed' : cat.color;
           const metaPill = item.eventBadge
-            ? `<span class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded mt-1" style="background:${item.isSpecial ? '#f5f3ff' : '#fff1f2'};color:${item.isSpecial ? '#5b21b6' : '#9f1239'}">${item.eventBadge}</span>`
+            ? `<span class="inline-block text-[11px] md:text-[10px] font-semibold px-1.5 py-0.5 rounded mt-1" style="background:${item.isSpecial ? '#f5f3ff' : '#fff1f2'};color:${item.isSpecial ? '#5b21b6' : '#9f1239'}">${item.eventBadge}</span>`
             : item.rating
-              ? `<span class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 mt-1">&#9733; ${item.rating}/5</span>`
+              ? `<span class="inline-block text-[11px] md:text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 mt-1">&#9733; ${item.rating}/5</span>`
               : item.badge
-                ? `<span class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 mt-1">${item.badge}</span>`
+                ? `<span class="inline-block text-[11px] md:text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 mt-1">${item.badge}</span>`
                 : '';
 
           return `
             <button type="button" data-id="${item.id}"
-              class="place-item w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 border border-transparent hover:border-slate-200 transition flex items-start gap-2 group">
+              class="place-item w-full text-left px-2.5 py-2 rounded-xl hover:bg-slate-50 active:bg-slate-100 border border-transparent hover:border-slate-200 transition flex items-start gap-2.5 group">
               <span class="toggle-dot mt-1.5" style="background:${accent}"></span>
               <span class="min-w-0 flex-1">
-                <span class="block text-xs font-semibold text-slate-900 group-hover:text-sky-700 leading-snug">${item.name}</span>
-                ${item.subLabel ? `<span class="block text-[10px] text-slate-500 leading-tight mt-0.5">${item.subLabel}</span>` : ''}
+                <span class="block text-[13px] md:text-xs font-semibold text-slate-900 group-hover:text-sky-700 leading-snug">${item.name}</span>
+                ${item.subLabel ? `<span class="block text-[11px] md:text-[10px] text-slate-500 leading-tight mt-0.5">${item.subLabel}</span>` : ''}
                 ${metaPill}
               </span>
             </button>
@@ -1214,8 +1737,8 @@
         return `
           <div>
             <div class="flex items-center justify-between px-1.5 mb-1">
-              <h2 class="text-[10px] font-bold uppercase tracking-wider" style="color:${cat.textDark}">${cat.fullLabel}</h2>
-              <span class="text-[10px] text-slate-400 font-medium">${items.length}</span>
+              <h2 class="text-[11px] md:text-[10px] font-bold uppercase tracking-wider" style="color:${cat.textDark}">${cat.fullLabel}</h2>
+              <span class="text-[11px] md:text-[10px] text-slate-400 font-medium">${items.length}</span>
             </div>
             <div class="space-y-0.5">${rows}</div>
           </div>
@@ -1240,10 +1763,10 @@
             categoryLayers[loc.category].addTo(map);
             renderFilterToggles();
           }
+          if (isMobile()) setSidebarOpen(false);
           const targetZoom = loc.category === 'hotels' || loc.category === 'pois' ? 16 : 15;
           map.flyTo([loc.lat, loc.lng], Math.max(map.getZoom(), targetZoom), { duration: 0.7 });
-          setTimeout(() => markerById[id].openPopup(), 350);
-          if (isMobile()) setSidebarOpen(false);
+          setTimeout(() => markerById[id].openPopup(), 380);
         });
       });
     }
@@ -1289,25 +1812,27 @@
       searchInput.focus();
     });
 
-    // Quick-zoom buttons
+    // Quick-zoom buttons (synced across desktop bar and mobile Areas tray)
     const zoomBtns = document.querySelectorAll('.zoom-btn');
-    zoomBtns.forEach(btn => {
-      btn.addEventListener('click', () => {
-        zoomBtns.forEach(b => {
-          b.classList.remove('bg-slate-800', 'text-white');
-          b.classList.add('bg-slate-100', 'text-slate-700');
-        });
-        btn.classList.remove('bg-slate-100', 'text-slate-700');
-        btn.classList.add('bg-slate-800', 'text-white');
-
-        const key = btn.dataset.zoom;
-        if (key === 'all') {
-          map.fitBounds(allBounds, { padding: [45, 45] });
-        } else {
-          const p = ZOOM_PRESETS[key];
-          map.flyTo(p.center, p.zoom, { duration: 0.8 });
-        }
+    function selectZoom(key) {
+      map.closePopup();
+      zoomBtns.forEach(b => {
+        const active = b.dataset.zoom === key;
+        b.classList.toggle('bg-slate-800', active);
+        b.classList.toggle('text-white', active);
+        b.classList.toggle('bg-slate-100', !active);
+        b.classList.toggle('text-slate-700', !active);
       });
+      if (key === 'all') {
+        map.fitBounds(allBounds, getFitOptions());
+      } else {
+        const p = ZOOM_PRESETS[key];
+        if (p) map.flyTo(p.center, p.zoom, { duration: 0.8 });
+      }
+      if (isMobile()) closeMobileOverlays();
+    }
+    zoomBtns.forEach(btn => {
+      btn.addEventListener('click', () => selectZoom(btn.dataset.zoom));
     });
 
     // Basemap switcher
@@ -1319,22 +1844,103 @@
       activeBasemap.addTo(map);
     });
 
-    // Legend collapse / expand
-    const legendBox = document.getElementById('legendBox');
-    const showLegendBtn = document.getElementById('showLegendBtn');
+    // Locate Me (GPS) button
+    let userLocationLayer = null;
+    const locateMeBtn = document.getElementById('locateMeBtn');
+
+    function showMapToast(msg) {
+      let toast = document.getElementById('mapToast');
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = 'mapToast';
+        toast.className = 'fixed left-1/2 -translate-x-1/2 top-24 md:top-28 z-50 bg-slate-900/95 text-white text-xs font-medium px-3.5 py-2 rounded-full shadow-lg pointer-events-none transition-opacity duration-300';
+        document.body.appendChild(toast);
+      }
+      toast.textContent = msg;
+      toast.style.opacity = '1';
+      clearTimeout(toast._timer);
+      toast._timer = setTimeout(() => { toast.style.opacity = '0'; }, 2800);
+    }
+
+    locateMeBtn.addEventListener('click', () => {
+      if (!navigator.geolocation) {
+        showMapToast('Geolocation is not supported on this device');
+        return;
+      }
+      locateMeBtn.classList.add('text-blue-600');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const { latitude, longitude, accuracy } = pos.coords;
+          if (userLocationLayer) map.removeLayer(userLocationLayer);
+          userLocationLayer = L.layerGroup([
+            L.circle([latitude, longitude], {
+              radius: Math.min(accuracy, 400),
+              color: '#2563eb',
+              fillColor: '#3b82f6',
+              fillOpacity: 0.14,
+              weight: 1.5
+            }),
+            L.marker([latitude, longitude], {
+              icon: L.divIcon({
+                className: '',
+                html: '<div class="user-location-dot"></div>',
+                iconSize: [16, 16],
+                iconAnchor: [8, 8]
+              }),
+              zIndexOffset: 1500
+            }).bindPopup('<strong>Your current location</strong>', getPopupOptions())
+          ]).addTo(map);
+          map.flyTo([latitude, longitude], Math.max(map.getZoom(), 15), { duration: 0.7 });
+        },
+        () => {
+          locateMeBtn.classList.remove('text-blue-600');
+          showMapToast('Enable location access to see yourself on the map');
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    });
+
+    // Legend collapse / expand (Desktop & Mobile)
     document.getElementById('collapseLegendBtn').addEventListener('click', () => {
-      legendBox.classList.add('hidden');
-      legendBox.classList.remove('sm:block');
-      showLegendBtn.classList.remove('hidden');
+      if (isMobile()) {
+        mobileLegendOpen = false;
+        legendBox.classList.add('hidden');
+        updateDockStates();
+      } else {
+        legendBox.classList.add('hidden');
+        legendBox.classList.remove('md:block');
+        showLegendBtn.classList.remove('hidden');
+      }
     });
     showLegendBtn.addEventListener('click', () => {
       legendBox.classList.remove('hidden');
-      legendBox.classList.add('sm:block');
+      legendBox.classList.add('md:block');
       showLegendBtn.classList.add('hidden');
     });
 
+    let wasMobile = isMobile();
     window.addEventListener('resize', () => {
-      if (!isMobile()) backdrop.classList.remove('visible');
+      const nowMobile = isMobile();
+      if (wasMobile !== nowMobile) {
+        wasMobile = nowMobile;
+        mobileAreasTray.classList.remove('open');
+        if (nowMobile) {
+          sidebar.classList.add('collapsed');
+          backdrop.classList.remove('visible');
+          mobileLegendOpen = false;
+          legendBox.classList.add('hidden');
+          legendBox.classList.add('md:block');
+          showLegendBtn.classList.add('hidden');
+        } else {
+          backdrop.classList.remove('visible');
+          sidebar.classList.remove('collapsed', 'sheet-expanded');
+          sidebar.style.transform = '';
+          legendBox.classList.remove('hidden');
+          legendBox.classList.add('md:block');
+          showLegendBtn.classList.add('hidden');
+        }
+        updateDockStates();
+      }
       map.invalidateSize();
     });
 
@@ -1342,6 +1948,7 @@
     renderTimeline();
     renderFilterToggles();
     renderPlacesList();
+    updateDockStates();
   </script>
 </body>
 </html>
