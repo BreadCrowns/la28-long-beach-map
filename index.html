@@ -1,0 +1,1347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LA28 Car-Free Olympics Map — Downtown Long Beach Hub</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --color-hotels: #0284c7;
+      --color-events: #e11d48;
+      --color-post: #7c3aed;
+      --color-transit: #0f766e;
+      --color-pois: #d97706;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      overflow: hidden;
+    }
+    #app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+    }
+    #main {
+      position: relative;
+      display: flex;
+      flex: 1;
+      min-height: 480px;
+      overflow: hidden;
+    }
+    #map {
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      min-height: 480px;
+      z-index: 1;
+      background: #e2e8f0;
+    }
+    .sidebar-scroll::-webkit-scrollbar { width: 6px; }
+    .sidebar-scroll::-webkit-scrollbar-track { background: transparent; }
+    .sidebar-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    .sidebar-scroll::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    #sidebar {
+      width: 365px;
+      max-width: 90vw;
+      height: 100%;
+      background: #ffffff;
+      border-right: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), margin-left 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow: 2px 0 12px rgba(15, 23, 42, 0.06);
+      flex-shrink: 0;
+    }
+    #sidebar.collapsed { margin-left: -365px; }
+    @media (max-width: 768px) {
+      #sidebar {
+        position: absolute;
+        top: 0;
+        left: 0;
+        bottom: 0;
+        margin-left: 0 !important;
+        transform: translateX(0);
+        box-shadow: 4px 0 24px rgba(15, 23, 42, 0.16);
+      }
+      #sidebar.collapsed { transform: translateX(-105%); }
+    }
+
+    .event-marker-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .event-pulse {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      background: rgba(225, 29, 72, 0.28);
+      animation: pulseRing 2.2s ease-out infinite;
+      pointer-events: none;
+    }
+    .event-pulse.disney { background: rgba(124, 58, 237, 0.28); }
+    @keyframes pulseRing {
+      0% { transform: scale(0.65); opacity: 0.9; }
+      75% { transform: scale(1.25); opacity: 0; }
+      100% { transform: scale(1.25); opacity: 0; }
+    }
+
+    .pin-badge {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.28);
+      color: #ffffff;
+      transition: transform 0.15s ease;
+    }
+    .pin-badge:hover { transform: scale(1.12); }
+
+    .route-arrow-icon {
+      pointer-events: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .leaflet-popup-content-wrapper {
+      border-radius: 14px;
+      padding: 0;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+      border: 1px solid #e2e8f0;
+      overflow: hidden;
+    }
+    .leaflet-popup-content {
+      margin: 0 !important;
+      width: 285px !important;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+    .leaflet-popup-close-button {
+      color: #475569 !important;
+      top: 10px !important;
+      right: 10px !important;
+      width: 24px !important;
+      height: 24px !important;
+      display: flex !important;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255,255,255,0.85) !important;
+      border-radius: 9999px;
+      font-size: 16px !important;
+      font-weight: 600;
+    }
+    .leaflet-popup-close-button:hover {
+      background: #f1f5f9 !important;
+      color: #0f172a !important;
+    }
+
+    .map-pill-bar { scrollbar-width: none; }
+    .map-pill-bar::-webkit-scrollbar { display: none; }
+
+    .toggle-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 9999px;
+      flex-shrink: 0;
+    }
+
+    .transit-tooltip {
+      background: rgba(15, 23, 42, 0.94);
+      color: #ffffff;
+      border: none;
+      border-radius: 8px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.35;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+    }
+    .transit-tooltip::before { display: none; }
+
+    #backdrop { display: none; }
+    @media (max-width: 768px) {
+      #backdrop.visible {
+        display: block;
+        position: absolute;
+        inset: 0;
+        background: rgba(15, 23, 42, 0.35);
+        z-index: 15;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <!-- Top Header & Day-by-Day Route Filter Bar -->
+    <header class="bg-white border-b border-slate-200 px-3 py-2 z-30 flex-shrink-0 shadow-sm space-y-2">
+      <!-- Row 1: Title & Day Filters -->
+      <div class="flex items-center justify-between gap-2 flex-wrap md:flex-nowrap">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <button id="toggleSidebarBtn" type="button" title="Toggle sidebar"
+            class="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition flex-shrink-0">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="inline-flex items-center gap-0.5 flex-shrink-0" aria-hidden="true">
+                <span class="w-2 h-2 rounded-full bg-blue-600"></span>
+                <span class="w-2 h-2 rounded-full bg-teal-600"></span>
+                <span class="w-2 h-2 rounded-full bg-purple-600"></span>
+                <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+              </span>
+              <h1 class="text-sm md:text-[15px] font-bold text-slate-900 truncate">LA28 Car-Free Olympics Map</h1>
+            </div>
+            <p class="text-[10.5px] text-slate-500 truncate hidden sm:block">Downtown Long Beach hub · Traced day-by-day rail, shuttle &amp; transfer routes · Jul 18–20, 2028</p>
+          </div>
+        </div>
+
+        <!-- Day-by-Day Route Filter Pills -->
+        <nav id="dayFilterBar" aria-label="Filter by day"
+          class="map-pill-bar flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-0.5 md:pb-0">
+          <button type="button" data-day="all" class="day-btn whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-900 text-white transition">
+            All Days
+          </button>
+          <button type="button" data-day="day1" class="day-btn whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition">
+            Day 1 · Tue 7/18
+          </button>
+          <button type="button" data-day="day2" class="day-btn whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100 transition">
+            Day 2 · Wed 7/19
+          </button>
+          <button type="button" data-day="day3" class="day-btn whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 transition">
+            Day 3 · Thu 7/20
+          </button>
+        </nav>
+      </div>
+
+      <!-- Row 2: Quick-Zoom Buttons & Alt Rail-Only Comparison Toggle -->
+      <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-100 overflow-x-auto map-pill-bar">
+        <div id="quickZoomBar" class="flex items-center gap-1 flex-shrink-0">
+          <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-400 mr-1 hidden sm:inline">Zoom:</span>
+          <button type="button" data-zoom="dtlb" class="zoom-btn whitespace-nowrap px-2 py-1 rounded-md text-[11px] font-medium bg-slate-800 text-white transition">
+            Downtown Long Beach
+          </button>
+          <button type="button" data-zoom="carson" class="zoom-btn whitespace-nowrap px-2 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+            Carson / South Bay
+          </button>
+          <button type="button" data-zoom="expo" class="zoom-btn whitespace-nowrap px-2 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+            Exposition Park / USC
+          </button>
+          <button type="button" data-zoom="anaheim" class="zoom-btn whitespace-nowrap px-2 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+            Anaheim / Disneyland
+          </button>
+          <button type="button" data-zoom="all" class="zoom-btn whitespace-nowrap px-2 py-1 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition">
+            All Locations
+          </button>
+        </div>
+
+        <!-- Alternate Rail-Only Comparison Toggle -->
+        <button id="toggleAltRailBtn" type="button" aria-pressed="false"
+          class="flex-shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border border-dashed border-red-300 bg-red-50/60 text-red-700 hover:bg-red-100 transition">
+          <span class="inline-block w-3 h-0 border-t-2 border-dashed border-red-600"></span>
+          <span>Alt Rail-Only (LB &rarr; Anaheim)</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <div id="main">
+      <div id="backdrop"></div>
+
+      <!-- Collapsible Sidebar Drawer -->
+      <aside id="sidebar" aria-label="Schedule and locations">
+        <!-- Tabs: Timeline / Places -->
+        <div class="grid grid-cols-2 border-b border-slate-200 bg-slate-50 flex-shrink-0">
+          <button id="tabTimelineBtn" type="button"
+            class="py-2.5 text-xs font-bold border-b-2 border-slate-900 text-slate-900 bg-white transition">
+            Timeline / Schedule
+          </button>
+          <button id="tabPlacesBtn" type="button"
+            class="py-2.5 text-xs font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+            Places &amp; Layers (31)
+          </button>
+        </div>
+
+        <!-- Panel 1: Timeline / Schedule -->
+        <div id="timelinePanel" class="flex-1 flex flex-col min-h-0">
+          <div class="px-3 py-2 bg-amber-50/90 border-b border-amber-200/80 text-[10.5px] text-amber-900 leading-snug flex-shrink-0">
+            <strong>Estimates only:</strong> Departure buffers &amp; durations reflect typical LA Metro/Metrolink travel. Official LA28 Games-time GETS shuttle maps are not yet published.
+          </div>
+          <div id="timelineList" class="sidebar-scroll flex-1 overflow-y-auto p-3 space-y-4"></div>
+        </div>
+
+        <!-- Panel 2: Places & Layers -->
+        <div id="placesPanel" class="hidden flex-1 flex-col min-h-0">
+          <div class="p-3 border-b border-slate-200 bg-slate-50/70 space-y-2.5 flex-shrink-0">
+            <div class="relative">
+              <svg class="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+              <input id="searchInput" type="text" placeholder="Search hotels, venues, stations..."
+                class="w-full pl-8 pr-7 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-500 transition" />
+              <button id="clearSearchBtn" type="button" title="Clear search"
+                class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-sm leading-none">&times;</button>
+            </div>
+            <div>
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Pin Layers</span>
+                <button id="showAllLayersBtn" type="button" class="text-[10px] font-medium text-sky-600 hover:text-sky-700">Show all</button>
+              </div>
+              <div id="filterToggles" class="grid grid-cols-2 gap-1.5"></div>
+              <label class="mt-2 flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer select-none px-1">
+                <input id="toggleLines" type="checkbox" checked class="rounded border-slate-300 text-teal-600 focus:ring-teal-500" />
+                <span>Show route corridors on map</span>
+              </label>
+            </div>
+          </div>
+          <div id="placesList" class="sidebar-scroll flex-1 overflow-y-auto p-2.5 space-y-3"></div>
+          <div class="px-3 py-2 border-t border-slate-200 bg-slate-50 text-[10px] text-slate-500 flex items-center justify-between flex-shrink-0">
+            <span id="visibleCount">31 locations shown</span>
+            <span>Click any item to zoom</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Leaflet Map Container -->
+      <div id="map"></div>
+
+      <!-- Floating Basemap Switcher -->
+      <div class="absolute top-3 right-3 z-10">
+        <div class="bg-white/95 backdrop-blur border border-slate-200 rounded-xl shadow-md p-1.5 flex items-center gap-1">
+          <span class="text-[10px] font-semibold text-slate-500 pl-1.5 pr-0.5 hidden sm:inline">Map:</span>
+          <select id="basemapSelect" aria-label="Select basemap style"
+            class="text-xs font-medium text-slate-700 bg-transparent pr-1 py-0.5 focus:outline-none cursor-pointer">
+            <option value="esriLight">Light Gray (Default)</option>
+            <option value="esriStreet">Street Map</option>
+            <option value="esriTopo">Topographic</option>
+            <option value="esriImagery">Satellite</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Floating Legend -->
+      <div id="legendBox" class="absolute bottom-4 right-3 z-10 bg-white/95 backdrop-blur border border-slate-200 rounded-xl shadow-md px-3 py-2.5 max-w-[250px] hidden sm:block">
+        <div class="flex items-center justify-between gap-3 mb-1.5">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Legend</span>
+          <button id="collapseLegendBtn" type="button" class="text-[10px] text-slate-400 hover:text-slate-700">Hide</button>
+        </div>
+        <div id="legendContent" class="space-y-1 text-[10.5px] text-slate-700">
+          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded" style="background:#2563eb"></span><span>Day 1: A &rarr; E Line (USC)</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded" style="background:#e11d48"></span><span>Day 1: Walk to LB Arena</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded" style="background:#0d9488"></span><span>Day 2: A Line to Del Amo</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 border-t-2 border-dashed" style="border-color:#0284c7"></span><span>Carson Spur (Games Shuttle)</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded" style="background:#7c3aed"></span><span>Day 3: Direct Rideshare</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 h-1 rounded" style="background:#ea580c"></span><span>Day 3: Disney &harr; Honda Ctr</span></div>
+          <div class="flex items-center gap-2"><span class="inline-block w-4 border-t-2 border-dashed" style="border-color:#dc2626"></span><span>Alt Rail-Only (Union Sta)</span></div>
+          <div class="pt-1 mt-1 border-t border-slate-200 grid grid-cols-2 gap-x-2 gap-y-1 text-[10px] text-slate-600">
+            <div class="flex items-center gap-1.5"><span class="toggle-dot" style="background:#e11d48"></span><span>Event Venue</span></div>
+            <div class="flex items-center gap-1.5"><span class="toggle-dot" style="background:#0284c7"></span><span>Hotel (9)</span></div>
+            <div class="flex items-center gap-1.5"><span class="toggle-dot" style="background:#0f766e"></span><span>Transit (9)</span></div>
+            <div class="flex items-center gap-1.5"><span class="toggle-dot" style="background:#d97706"></span><span>LB POI (8)</span></div>
+          </div>
+        </div>
+      </div>
+      <button id="showLegendBtn" type="button"
+        class="hidden absolute bottom-4 right-3 z-10 bg-white/95 backdrop-blur border border-slate-200 rounded-full shadow-md px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">
+        Legend
+      </button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // ---------- Categories ----------
+    const CATEGORIES = {
+      events: { id: 'events', label: 'LA28 Events', fullLabel: 'Your LA28 Event Venues', color: '#e11d48', textDark: '#9f1239' },
+      hotels: { id: 'hotels', label: 'Hotels', fullLabel: 'Downtown Long Beach Hotels', color: '#0284c7', textDark: '#075985' },
+      transit: { id: 'transit', label: 'Transit Hubs', fullLabel: 'Metro & Transit Centers', color: '#0f766e', textDark: '#115e59' },
+      pois: { id: 'pois', label: 'LB POIs', fullLabel: 'Long Beach POIs & Other Venues', color: '#d97706', textDark: '#92400e' }
+    };
+
+    // ---------- 31 Verified Locations ----------
+    const LOCATIONS = [
+      // 1. Hotels (9)
+      { id: 'h-westin', category: 'hotels', name: 'The Westin Long Beach', address: '333 E Ocean Blvd, Long Beach, CA 90802', lat: 33.767075, lng: -118.188600, rating: '4.1', note: '~1 min walk to Metro A Line (1st St Station); directly across from Long Beach Arena & Convention Center.' },
+      { id: 'h-marriott', category: 'hotels', name: 'Marriott Long Beach Downtown', subLabel: 'Formerly Renaissance Long Beach Hotel', address: '111 E Ocean Blvd, Long Beach, CA 90802', lat: 33.767400, lng: -118.191700, rating: '4.2', note: '~2 min walk to Downtown Long Beach A Line Station (5 min to 1st St Station); steps from The Pike Outlets.' },
+      { id: 'h-hyatt-regency', category: 'hotels', name: 'Hyatt Regency Long Beach', address: '200 S Pine Ave, Long Beach, CA 90802', lat: 33.764000, lng: -118.192000, rating: '4.4', note: '~4 min walk to Metro A Line; waterfront location connected right beside the Convention Center & Arena.' },
+      { id: 'h-courtyard', category: 'hotels', name: 'Courtyard by Marriott Long Beach Downtown', address: '500 E 1st St, Long Beach, CA 90802', lat: 33.767900, lng: -118.185700, rating: '4.2', note: '~3 min walk to Metro A Line (1st St Station); easy stroll to East Village dining & Alamitos Beach.' },
+      { id: 'h-breakers', category: 'hotels', name: 'Fairmont Breakers Long Beach', address: '210 E Ocean Blvd, Long Beach, CA 90802', lat: 33.766435, lng: -118.190480, rating: '4.4', note: '~3 min walk to Metro A Line (Downtown LB / 1st St); restored 1926 historic luxury landmark with rooftop pool & spa.' },
+      { id: 'h-hyatt-centric', category: 'hotels', name: 'Hyatt Centric The Pike Long Beach', address: '285 Bay St, Long Beach, CA 90802', lat: 33.764962, lng: -118.194829, rating: '4.4', note: '~5 min walk to Downtown Long Beach A Line Station; 6 min walk to Aquarium of the Pacific & The Pike.' },
+      { id: 'h-mai', category: 'hotels', name: 'Hotel Mai Downtown Long Beach', address: '107 Long Beach Blvd, Long Beach, CA 90802', lat: 33.768289, lng: -118.189200, rating: '4.6', note: '~1 min walk to 1st St A Line Station; modern boutique hotel (opened 2023) in the heart of Downtown.' },
+      { id: 'h-kasa', category: 'hotels', name: 'City Center Hotel by Kasa', address: '566 E 3rd St, Long Beach, CA 90802', lat: 33.770400, lng: -118.185200, rating: '4.8', note: '~7 min walk to 1st St Station (~9 min to 5th St); top-rated renovated boutique courtyard near Retro Row.' },
+      { id: 'h-hilton', category: 'hotels', name: 'Hilton Long Beach', address: '701 W Ocean Blvd, Long Beach, CA 90831', lat: 33.767500, lng: -118.200200, rating: '4.2', note: '~10 min walk west to Downtown Long Beach A Line Station (or quick LBT bus hop along Ocean Blvd).' },
+
+      // 2. Your LA28 Event Venues (5)
+      { id: 'e-badminton', category: 'events', name: 'Badminton — Galen Center (USC)', address: '3400 S Figueroa St, Los Angeles, CA 90089', lat: 34.021300, lng: -118.280300, eventBadge: 'Tue, Jul 18, 2028 • 8:00 AM', sport: 'Badminton', note: 'Day 1 Leg 1A: A Line north to Pico/7th St, transfer to E Line west to Expo Park/USC (or Jefferson/USC), ~8–10 min walk.' },
+      { id: 'e-handball', category: 'events', name: 'Handball — Long Beach Arena', address: '300 E Ocean Blvd, Long Beach, CA 90802', lat: 33.763889, lng: -118.188333, eventBadge: 'Tue, Jul 18, 2028 • 7:00 PM', sport: 'Handball', note: 'Day 1 Leg 1C: Walkable in 2–6 min from Downtown LB hotels and ~5 min from 1st St / Downtown LB A Line Stations.' },
+      { id: 'e-hockey', category: 'events', name: "Men's Hockey — The Fields at Dignity Health Sports Park", address: '18400 S Avalon Blvd, Carson, CA 90746', lat: 33.864000, lng: -118.261000, eventBadge: 'Wed, Jul 19, 2028 • 5:00 PM', sport: "Men's Field Hockey", note: 'Day 2 Leg 2A: A Line north to Del Amo Station, then Games shuttle / dashed blue Carson connector west into the Sports Park.' },
+      { id: 'e-volleyball', category: 'events', name: 'Indoor Volleyball — Honda Center', address: '2695 E Katella Ave, Anaheim, CA 92806', lat: 33.807778, lng: -117.876667, eventBadge: 'Thu, Jul 20, 2028 • 9:00 PM', sport: 'Indoor Volleyball', note: 'Day 3 Leg 3B: ~3 mi east of Disneyland Resort (~10 min shuttle/rideshare). Finishes ~11:00 PM.' },
+      { id: 'e-disney', category: 'events', isSpecial: true, name: 'Disneyland Resort / Anaheim Hotel', subLabel: 'Day 3 Base & Post-Event Destination', address: '1313 Disneyland Dr, Anaheim, CA 92802', lat: 33.810398, lng: -117.921046, eventBadge: 'Day 3 Base • Drop Bags Midday', sport: 'Theme Parks', note: 'Day 3 Leg 3A: One direct rideshare (~40–50 min via SR-91/I-405/SR-22) from Downtown LB beats looping via Union Station.' },
+
+      // 3. Metro & Transit Centers (9)
+      { id: 't-dtlb', category: 'transit', name: 'Downtown Long Beach Station', subLabel: 'Metro A Line (Southern Terminus)', address: '128 W 1st St, Long Beach, CA 90802', lat: 33.768100, lng: -118.193200, note: 'Main rail hub for Downtown LB hotels. Direct northbound A Line service to Del Amo, Pico/7th St & Union Station.' },
+      { id: 't-1st', category: 'transit', name: '1st Street Station', subLabel: 'Metro A Line', address: '108 N Long Beach Blvd, Long Beach, CA 90802', lat: 33.768300, lng: -118.189500, note: 'One-way southbound loop stop beside Westin, Hotel Mai & Fairmont Breakers. ~3–5 min walk to Long Beach Arena.' },
+      { id: 't-5th', category: 'transit', name: '5th Street Station', subLabel: 'Metro A Line', address: '598 N Long Beach Blvd, Long Beach, CA 90802', lat: 33.774200, lng: -118.189400, note: 'Southbound loop stop serving northern Downtown Long Beach (~9 min walk from City Center Hotel by Kasa).' },
+      { id: 't-del-amo', category: 'transit', name: 'Del Amo Station', subLabel: 'Metro A Line — Carson Shuttle Transfer', address: '20220 Santa Fe Ave, Rancho Dominguez, CA 90220', lat: 33.849500, lng: -118.212000, note: 'Day 2 transfer stop on the A Line north from Long Beach for the Games shuttle west to Dignity Health Sports Park.' },
+      { id: 't-harbor-gateway', category: 'transit', name: 'Harbor Gateway Transit Center', subLabel: 'Metro J Line (Silver Busway)', address: '731 W 182nd St, Gardena, CA 90248', lat: 33.869722, lng: -118.287778, note: 'Major South Bay busway hub serving J Line 910/950 north along the I-110 ExpressLanes to USC & DTLA.' },
+      { id: 't-expo-usc', category: 'transit', name: 'Expo Park/USC Station', subLabel: 'Metro E Line (Expo)', address: '661 W Exposition Blvd, Los Angeles, CA 90089', lat: 34.018200, lng: -118.286600, note: 'Day 1 arrival stop on the E Line; ~10 min walk across Exposition Park / USC campus to Galen Center.' },
+      { id: 't-union', category: 'transit', name: 'Los Angeles Union Station', subLabel: 'DTLA Rail Hub — Metrolink & Amtrak', address: '800 N Alameda St, Los Angeles, CA 90012', lat: 34.055278, lng: -118.235278, note: 'Rail-only alternate transfer point: A Line north terminates through DTLA here; transfer to Metrolink OC Line for ARTIC.' },
+      { id: 't-artic', category: 'transit', name: 'ARTIC (Anaheim Intermodal Center)', subLabel: 'Metrolink OC Line & Amtrak Surfliner', address: '2626 E Katella Ave, Anaheim, CA 92806', lat: 33.803333, lng: -117.877500, note: 'Directly across Katella Ave from Honda Center (~5 min walk). Served by Metrolink OC Line from Union Station.' },
+      { id: 't-lax', category: 'transit', name: 'LAX/Metro Transit Center', subLabel: 'Metro C & K Lines (Airport Hub)', address: '9225 Aviation Blvd, Los Angeles, CA 90045', lat: 33.950000, lng: -118.378333, note: 'Primary Metro rail gateway to LAX (opened June 2025). Connect C Line east to Willowbrook/Rosa Parks for A Line.' },
+
+      // 4. Long Beach POIs & Other Venues (8)
+      { id: 'p-alamitos', category: 'pois', name: 'Alamitos Beach / Allianz Beach Arena', subLabel: 'Beach Volleyball', address: '780 E Shoreline Dr, Long Beach, CA 90802', lat: 33.764000, lng: -118.172000, badge: 'Open-Air Coastal Venue', note: 'Beachfront arena east of Downtown; ~15–20 min walk along the shoreline path from Downtown LB hotels.' },
+      { id: 'p-convention', category: 'pois', name: 'Long Beach Convention Center', subLabel: 'Aquatics, Sport Climbing & Target Shooting', address: '300 E Ocean Blvd, Long Beach, CA 90802', lat: 33.764600, lng: -118.189200, badge: 'LA28 Cluster Venue', note: 'Right next to Long Beach Arena and Westin/Hyatt Regency; multiple LA28 disciplines in one walkable plaza.' },
+      { id: 'p-marine', category: 'pois', name: 'Marine Stadium', subLabel: 'Rowing & Canoe Sprint', address: '5255 Paoli Way, Long Beach, CA 90803', lat: 33.761142, lng: -118.121565, badge: 'Free / Open-Air Coastal Area', note: 'Historic 1932 Olympic rowing course along Alamitos Bay. Reachable via Long Beach Transit buses (~20–25 min).' },
+      { id: 'p-belmont', category: 'pois', name: 'Belmont Shore / Belmont Veterans Memorial Pier', subLabel: 'Sailing, Windsurfing & Kiteboarding', address: '15 39th Pl, Long Beach, CA 90803', lat: 33.755278, lng: -118.148889, badge: 'Free / Open-Air Coastal Viewing', note: 'Free shoreline viewing for coastal sailing & wind sports. Quick bus or scenic waterfront bike/walk from Downtown.' },
+      { id: 'p-shoreline', category: 'pois', name: 'Shoreline Village', address: '429 Shoreline Village Dr, Long Beach, CA 90802', lat: 33.760618, lng: -118.190311, note: 'Boardwalk dining, shops & harbor stroll south of the Convention Center (~6 min walk from Hyatt Regency).' },
+      { id: 'p-pike', category: 'pois', name: 'The Pike Outlets', address: '95 S Pine Ave, Long Beach, CA 90802', lat: 33.765031, lng: -118.194117, note: 'Open-air shopping & dining steps from Long Beach Arena, Hyatt Centric & Downtown LB A Line Station.' },
+      { id: 'p-aquarium', category: 'pois', name: 'Aquarium of the Pacific', address: '100 Aquarium Way, Long Beach, CA 90802', lat: 33.761537, lng: -118.196982, note: 'Top family-friendly waterfront attraction (~6 min walk from Hyatt Centric The Pike; ~10 min from Downtown LB).' },
+      { id: 'p-queen-mary', category: 'pois', name: 'The Queen Mary', address: '1126 Queens Hwy, Long Beach, CA 90802', lat: 33.753056, lng: -118.189722, note: 'Historic 1936 ocean liner hotel & landmark across Rainbow Harbor; free Passport bus or water taxi from Shoreline Village.' }
+    ];
+
+    // ---------- Traced Day-by-Day Routes (Real Metro & Corridor Geometry) ----------
+    // Intermediate station nodes (verified):
+    // Anaheim St A Line: 33.7826, -118.1895 | Del Amo: 33.8495, -118.2120 | Compton: 33.8975, -118.2243
+    // Willowbrook/Rosa Parks: 33.9282, -118.2380 | Pico: 34.0407, -118.2661 | 7th St/Metro Ctr: 34.0487, -118.2587
+    // Jefferson/USC: 34.0214, -118.2787 | Expo Park/USC: 34.0182, -118.2866 | Union Sta: 34.0553, -118.2353
+    // Norwalk/SFS Metrolink: 33.9161, -118.0603 | Fullerton Metrolink: 33.8686, -117.9222 | ARTIC: 33.8033, -117.8775
+
+    const ROUTE_LEGS = [
+      // DAY 1 — Tue, Jul 18 (Doubleheader)
+      {
+        id: 'leg-1a-a',
+        day: 'day1',
+        legGroup: '1A',
+        title: 'Leg 1A: Downtown LB → Expo Park/USC (Badminton)',
+        time: '~6:15–7:30 AM (est.)',
+        eventTime: '8:00 AM Badminton',
+        duration: '~65–75 min total',
+        transfer: 'Transfer at Pico / 7th St to E Line west',
+        modes: [
+          { label: 'A Line', bg: '#0072BC', color: '#fff' },
+          { label: 'E Line', bg: '#eab308', color: '#0f172a' },
+          { label: 'Walk', bg: '#475569', color: '#fff' }
+        ],
+        summary: 'Take Metro A Line north from Downtown LB to Pico (or 7th St/Metro Ctr), transfer to E Line westbound to Expo Park/USC, then walk ~8 min to Galen Center.',
+        segments: [
+          {
+            label: 'Metro A Line North (Downtown LB → Pico/7th St)',
+            color: '#2563eb',
+            weight: 4.5,
+            dashArray: null,
+            arrowAt: [0.22, 0.52, 0.82],
+            coords: [
+              [33.7681, -118.1932], [33.7683, -118.1895], [33.7742, -118.1894],
+              [33.7826, -118.1895], [33.8160, -118.1945], [33.8495, -118.2120],
+              [33.8975, -118.2243], [33.9282, -118.2380], [33.9720, -118.2420],
+              [34.0185, -118.2500], [34.0407, -118.2661], [34.0487, -118.2587]
+            ]
+          },
+          {
+            label: 'Metro E Line West (Pico → Expo Park/USC) + Walk to Galen Ctr',
+            color: '#eab308',
+            weight: 4,
+            dashArray: null,
+            arrowAt: [0.45, 0.85],
+            coords: [
+              [34.0407, -118.2661], [34.0295, -118.2730], [34.0214, -118.2787],
+              [34.0182, -118.2866], [34.0213, -118.2803]
+            ]
+          }
+        ],
+        focusPin: 'e-badminton'
+      },
+      {
+        id: 'leg-1b',
+        day: 'day1',
+        legGroup: '1B',
+        title: 'Leg 1B: Return to Downtown Long Beach',
+        time: 'Late morning / midday (est.)',
+        eventTime: 'Lunch & Rest',
+        duration: '~60–75 min',
+        transfer: 'Transfer at Pico / 7th St to A Line south',
+        modes: [
+          { label: 'E Line', bg: '#eab308', color: '#0f172a' },
+          { label: 'A Line', bg: '#0072BC', color: '#fff' }
+        ],
+        summary: 'Reverse route southbound back to Downtown Long Beach for lunch and afternoon rest along the waterfront before evening Handball.',
+        segments: [
+          {
+            label: 'Return South (Expo Park/USC → Downtown LB)',
+            color: '#4f46e5',
+            weight: 2.5,
+            dashArray: '4, 6',
+            arrowAt: [0.35, 0.72],
+            coords: [
+              [34.0213, -118.2803], [34.0182, -118.2866], [34.0407, -118.2661],
+              [33.9282, -118.2380], [33.8495, -118.2120], [33.7826, -118.1895],
+              [33.7681, -118.1932]
+            ]
+          }
+        ],
+        focusPin: 't-dtlb'
+      },
+      {
+        id: 'leg-1c',
+        day: 'day1',
+        legGroup: '1C',
+        title: 'Leg 1C: Hotel → Long Beach Arena (Handball)',
+        time: '~6:30 PM (est.)',
+        eventTime: '7:00 PM Handball',
+        duration: '~3–6 min walk',
+        transfer: 'No transfer needed',
+        modes: [{ label: 'Walk', bg: '#e11d48', color: '#fff' }],
+        summary: 'Easy evening walk from any Downtown Long Beach hotel straight to Long Beach Arena (300 E Ocean Blvd) for 7:00 PM Handball.',
+        segments: [
+          {
+            label: 'Short Walk: Ocean Blvd Hotels → Long Beach Arena',
+            color: '#e11d48',
+            weight: 4,
+            dashArray: '3, 5',
+            arrowAt: [0.6],
+            coords: [
+              [33.7674, -118.1917], [33.7664, -118.1905], [33.7646, -118.1892],
+              [33.763889, -118.188333]
+            ]
+          }
+        ],
+        focusPin: 'e-handball'
+      },
+
+      // DAY 2 — Wed, Jul 19 (Carson Hockey)
+      {
+        id: 'leg-2a',
+        day: 'day2',
+        legGroup: '2A',
+        title: "Leg 2A: Downtown LB → Del Amo → Carson (Men's Hockey)",
+        time: '~3:45–4:30 PM (est.)',
+        eventTime: "5:00 PM Men's Hockey",
+        duration: '~40–50 min total',
+        transfer: 'Del Amo Station → Games shuttle west',
+        modes: [
+          { label: 'A Line', bg: '#0d9488', color: '#fff' },
+          { label: 'Shuttle', bg: '#0284c7', color: '#fff' }
+        ],
+        summary: 'Enjoy a free morning/early afternoon on the LB waterfront. Ride Metro A Line north to Del Amo Station, then catch the Games shuttle west along Del Amo Blvd / Avalon Blvd (dashed blue Carson connector) to Dignity Health Sports Park.',
+        segments: [
+          {
+            label: 'Metro A Line North (Downtown LB → Del Amo Station)',
+            color: '#0d9488',
+            weight: 4.5,
+            dashArray: null,
+            arrowAt: [0.35, 0.78],
+            coords: [
+              [33.7681, -118.1932], [33.7683, -118.1895], [33.7742, -118.1894],
+              [33.7826, -118.1895], [33.8160, -118.1945], [33.8495, -118.2120]
+            ]
+          },
+          {
+            label: 'Carson Connector / Games Shuttle Spur (Del Amo → Sports Park)',
+            color: '#0284c7',
+            weight: 4,
+            dashArray: '8, 7',
+            arrowAt: [0.5],
+            coords: [
+              [33.8495, -118.2120], [33.8495, -118.2380], [33.8575, -118.2580],
+              [33.8640, -118.2610]
+            ]
+          }
+        ],
+        focusPin: 'e-hockey'
+      },
+      {
+        id: 'leg-2b',
+        day: 'day2',
+        legGroup: '2B',
+        title: 'Leg 2B: Return to Downtown Long Beach',
+        time: '~7:30–8:30 PM (est.)',
+        eventTime: 'Evening Free in LB',
+        duration: '~40–55 min',
+        transfer: 'Del Amo Station → A Line south',
+        modes: [
+          { label: 'Shuttle', bg: '#0284c7', color: '#fff' },
+          { label: 'A Line', bg: '#0d9488', color: '#fff' }
+        ],
+        summary: 'Take the Games shuttle east back to Del Amo Station and ride the A Line south to Downtown Long Beach.',
+        segments: [
+          {
+            label: 'Return East: Sports Park → Del Amo (Shuttle)',
+            color: '#0284c7',
+            weight: 2.5,
+            dashArray: '4, 6',
+            arrowAt: [0.5],
+            coords: [
+              [33.8640, -118.2610], [33.8555, -118.2480], [33.8495, -118.2120]
+            ]
+          }
+        ],
+        focusPin: 't-del-amo'
+      },
+
+      // DAY 3 — Thu, Jul 20 (Anaheim Transfer + Volleyball)
+      {
+        id: 'leg-3a',
+        day: 'day3',
+        legGroup: '3A',
+        title: 'Leg 3A: Direct Rideshare LB → Anaheim / Disney',
+        time: 'Morning / midday check-out (est.)',
+        eventTime: 'Drop Bags at Anaheim Hotel',
+        duration: '~40–50 min direct',
+        transfer: 'Zero transfers (vs. ~2+ hrs rail)',
+        modes: [{ label: 'Rideshare', bg: '#7c3aed', color: '#fff' }],
+        summary: 'Check out of Downtown Long Beach and take one direct rideshare east via SR-91 / I-405 / SR-22 straight to Disneyland Resort / Anaheim hotel to drop bags. Toggle "Alt Rail-Only" above to compare looping via Union Station.',
+        segments: [
+          {
+            label: 'Direct Rideshare East (Downtown LB → Anaheim / Disneyland via SR-91 / SR-22)',
+            color: '#7c3aed',
+            weight: 4.5,
+            dashArray: null,
+            arrowAt: [0.28, 0.58, 0.85],
+            coords: [
+              [33.7674, -118.1917], [33.7900, -118.1600], [33.8160, -118.1200],
+              [33.8350, -118.0650], [33.8310, -117.9950], [33.8180, -117.9520],
+              [33.8104, -117.9210]
+            ]
+          }
+        ],
+        focusPin: 'e-disney'
+      },
+      {
+        id: 'leg-3b',
+        day: 'day3',
+        legGroup: '3B',
+        title: 'Leg 3B: Disney Area → Honda Center (Volleyball)',
+        time: '~8:15 PM (est.)',
+        eventTime: '9:00 PM Indoor Volleyball',
+        duration: '~10 min (~3 mi)',
+        transfer: 'Finishes ~11:00 PM (10 min back)',
+        modes: [
+          { label: 'Shuttle', bg: '#ea580c', color: '#fff' },
+          { label: 'Rideshare', bg: '#7c3aed', color: '#fff' }
+        ],
+        summary: 'Quick ~3-mile hop east along Katella Ave via OC Bus / ART shuttle or rideshare straight to Honda Center for 9:00 PM Indoor Volleyball (~11:00 PM finish, 10 min back to hotel).',
+        segments: [
+          {
+            label: 'Quick Hop East (~3 mi): Disneyland ↔ Honda Center',
+            color: '#ea580c',
+            weight: 4.5,
+            dashArray: null,
+            arrowAt: [0.5],
+            coords: [
+              [33.8104, -117.9210], [33.8035, -117.9050], [33.8033, -117.8775],
+              [33.8078, -117.8767]
+            ]
+          }
+        ],
+        focusPin: 'e-volleyball'
+      }
+    ];
+
+    // Alternate Rail-Only Comparison Path (LB -> Union Station -> Metrolink OC Line -> ARTIC)
+    const ALT_RAIL_ROUTE = {
+      label: 'Alt Rail-Only: Downtown LB → Union Station (A Line) → ARTIC Anaheim (Metrolink OC Line)',
+      desc: '~1 hr 50 min–2 hr 20 min total with luggage transfer at Union Station (vs. ~40–50 min direct rideshare).',
+      color: '#dc2626',
+      coords: [
+        [33.7681, -118.1932], [33.7826, -118.1895], [33.8495, -118.2120],
+        [33.8975, -118.2243], [33.9282, -118.2380], [34.0407, -118.2661],
+        [34.0487, -118.2587], [34.0553, -118.2353], // Union Station
+        [33.9980, -118.1650], [33.9161, -118.0603], // Norwalk/Santa Fe Springs
+        [33.8686, -117.9222], [33.8033, -117.8775]  // Fullerton -> ARTIC
+      ]
+    };
+
+    const ZOOM_PRESETS = {
+      dtlb: { center: [33.7662, -118.1865], zoom: 14 },
+      carson: { center: [33.858, -118.245], zoom: 13 },
+      expo: { center: [34.022, -118.280], zoom: 14 },
+      anaheim: { center: [33.808, -117.899], zoom: 13 },
+      all: null
+    };
+
+    // ---------- Map Initialization ----------
+    const map = L.map('map', {
+      zoomControl: false,
+      preferCanvas: true
+    }).setView(ZOOM_PRESETS.dtlb.center, ZOOM_PRESETS.dtlb.zoom);
+
+    L.control.zoom({ position: 'bottomleft' }).addTo(map);
+
+    const esriLightGroup = L.layerGroup([
+      L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 16,
+        attribution: 'Tiles &copy; Esri &mdash; Esri, DeLorme, NAVTEQ'
+      }),
+      L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+        maxZoom: 16,
+        opacity: 0.9
+      })
+    ]);
+    const esriStreet = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      attribution: 'Tiles &copy; Esri'
+    });
+    const esriTopo = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      attribution: 'Tiles &copy; Esri &mdash; USGS, NOAA'
+    });
+    const esriImagery = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      maxZoom: 19,
+      attribution: 'Tiles &copy; Esri &mdash; Maxar'
+    });
+
+    const BASEMAPS = { esriLight: esriLightGroup, esriStreet, esriTopo, esriImagery };
+    let activeBasemap = BASEMAPS.esriLight;
+    activeBasemap.addTo(map);
+
+    // ---------- Directional Arrowhead Helper (Zero Extra CDN Plugins) ----------
+    function bearingDeg(p1, p2) {
+      const lat1 = p1[0] * Math.PI / 180;
+      const lat2 = p2[0] * Math.PI / 180;
+      const dLon = (p2[1] - p1[1]) * Math.PI / 180;
+      const y = Math.sin(dLon) * Math.cos(lat2);
+      const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
+      return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+    }
+
+    function addArrowheads(coords, color, layerGroup, fractions) {
+      if (!coords || coords.length < 2) return;
+      // Compute cumulative distances
+      const cum = [0];
+      for (let i = 1; i < coords.length; i++) {
+        const dLat = coords[i][0] - coords[i - 1][0];
+        const dLng = coords[i][1] - coords[i - 1][1];
+        cum.push(cum[i - 1] + Math.hypot(dLat, dLng));
+      }
+      const total = cum[cum.length - 1];
+      if (total === 0) return;
+
+      (fractions || [0.5]).forEach(frac => {
+        const target = frac * total;
+        let idx = 1;
+        while (idx < cum.length - 1 && cum[idx] < target) idx++;
+        const segLen = cum[idx] - cum[idx - 1] || 1;
+        const t = (target - cum[idx - 1]) / segLen;
+        const lat = coords[idx - 1][0] + t * (coords[idx][0] - coords[idx - 1][0]);
+        const lng = coords[idx - 1][1] + t * (coords[idx][1] - coords[idx - 1][1]);
+        const angle = bearingDeg(coords[idx - 1], coords[idx]);
+
+        const icon = L.divIcon({
+          className: 'route-arrow-icon',
+          html: `<svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(${angle}deg);filter:drop-shadow(0 1px 2px rgba(255,255,255,0.95));"><path d="M8 1 L14 13 L8 10 L2 13 Z" fill="${color}" stroke="#ffffff" stroke-width="1.1" stroke-linejoin="round"/></svg>`,
+          iconSize: [16, 16],
+          iconAnchor: [8, 8]
+        });
+        L.marker([lat, lng], { icon, interactive: false, keyboard: false, zIndexOffset: 250 }).addTo(layerGroup);
+      });
+    }
+
+    // ---------- Custom SVG Marker Factory ----------
+    function iconSvg(category, isSpecial) {
+      if (category === 'hotels') {
+        return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/></svg>';
+      }
+      if (category === 'events') {
+        return '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87L18.18 22 12 18.27 5.82 22 7 14.14l-5-4.87 6.91-1.01L12 2z"/></svg>';
+      }
+      if (category === 'transit') {
+        return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="16" rx="2"/><path d="M4 11h16"/><path d="M12 3v8"/><path d="m8 19-2 3"/><path d="m18 22-2-3"/><circle cx="8.5" cy="15" r="0.8" fill="currentColor"/><circle cx="15.5" cy="15" r="0.8" fill="currentColor"/></svg>';
+      }
+      return '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>';
+    }
+
+    function createPinIcon(loc) {
+      if (loc.category === 'events') {
+        const bg = loc.isSpecial ? '#7c3aed' : '#e11d48';
+        const pulseCls = loc.isSpecial ? 'event-pulse disney' : 'event-pulse';
+        return L.divIcon({
+          className: '',
+          html: `<div class="event-marker-wrap"><div class="${pulseCls}"></div><div class="pin-badge" style="width:34px;height:34px;background:${bg};position:relative;z-index:2;">${iconSvg('events', loc.isSpecial)}</div></div>`,
+          iconSize: [44, 44],
+          iconAnchor: [22, 22],
+          popupAnchor: [0, -18]
+        });
+      }
+      const color = CATEGORIES[loc.category].color;
+      const size = loc.category === 'hotels' ? 28 : 26;
+      return L.divIcon({
+        className: '',
+        html: `<div class="pin-badge" style="width:${size}px;height:${size}px;background:${color};">${iconSvg(loc.category, false)}</div>`,
+        iconSize: [size, size],
+        iconAnchor: [size / 2, size / 2],
+        popupAnchor: [0, -size / 2 - 2]
+      });
+    }
+
+    function buildPopupHtml(loc) {
+      const cat = CATEGORIES[loc.category];
+      const accentColor = loc.isSpecial ? '#7c3aed' : cat.color;
+      const gmapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(loc.name + ', ' + loc.address)}`;
+
+      let badges = `<span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:700;letter-spacing:0.02em;text-transform:uppercase;background:rgba(255,255,255,0.22);color:#fff;">${cat.label}</span>`;
+      if (loc.rating) {
+        badges += `<span style="display:inline-flex;align-items:center;gap:3px;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:700;background:#fff;color:#0f172a;">&#9733; ${loc.rating}/5</span>`;
+      }
+      if (loc.badge) {
+        badges += `<span style="display:inline-flex;align-items:center;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:600;background:#fef3c7;color:#92400e;">${loc.badge}</span>`;
+      }
+
+      const eventBanner = loc.eventBadge
+        ? `<div style="margin-bottom:8px;padding:6px 10px;border-radius:8px;background:${loc.isSpecial ? '#f5f3ff' : '#fff1f2'};border:1px solid ${loc.isSpecial ? '#ddd6fe' : '#fecdd3'};color:${loc.isSpecial ? '#5b21b6' : '#9f1239'};font-size:11px;font-weight:700;">${loc.eventBadge}</div>`
+        : '';
+
+      const subHtml = loc.subLabel
+        ? `<div style="font-size:11px;color:#475569;font-weight:500;margin-top:2px;">${loc.subLabel}</div>`
+        : '';
+
+      return `
+        <div>
+          <div style="background:${accentColor};padding:11px 14px 10px 14px;color:#fff;">
+            <div style="display:flex;flex-wrap:wrap;gap:5px;margin-bottom:6px;padding-right:18px;">${badges}</div>
+            <div style="font-size:14px;font-weight:700;line-height:1.25;">${loc.name}</div>
+          </div>
+          <div style="padding:11px 14px 13px 14px;background:#fff;">
+            ${eventBanner}
+            ${subHtml}
+            <div style="font-size:11px;color:#334155;margin-top:${loc.subLabel ? '5px' : '0'};line-height:1.35;">${loc.address}</div>
+            <div style="margin-top:8px;padding:7px 9px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:11px;color:#334155;line-height:1.4;">
+              <strong style="color:#0f172a;">Car-free tip:</strong> ${loc.note}
+            </div>
+            <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span style="font-size:10px;color:#94a3b8;font-family:ui-monospace,monospace;">${loc.lat.toFixed(4)}, ${loc.lng.toFixed(4)}</span>
+              <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer"
+                style="display:inline-flex;align-items:center;gap:4px;padding:5px 10px;border-radius:8px;background:#0f172a;color:#fff;font-size:11px;font-weight:600;text-decoration:none;">
+                Google Maps &#8599;
+              </a>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // ---------- Build Marker Layers ----------
+    const categoryLayers = {
+      events: L.layerGroup().addTo(map),
+      hotels: L.layerGroup().addTo(map),
+      transit: L.layerGroup().addTo(map),
+      pois: L.layerGroup().addTo(map)
+    };
+    const markerById = {};
+    const activeCategories = new Set(['events', 'hotels', 'transit', 'pois']);
+
+    LOCATIONS.forEach(loc => {
+      const marker = L.marker([loc.lat, loc.lng], {
+        icon: createPinIcon(loc),
+        zIndexOffset: loc.category === 'events' ? 1000 : (loc.category === 'transit' ? 300 : 100)
+      }).bindPopup(buildPopupHtml(loc), { maxWidth: 295 });
+      marker.addTo(categoryLayers[loc.category]);
+      markerById[loc.id] = marker;
+    });
+
+    // ---------- Build Day-by-Day Route Layers ----------
+    const dayRouteLayers = {
+      day1: L.layerGroup().addTo(map),
+      day2: L.layerGroup().addTo(map),
+      day3: L.layerGroup().addTo(map)
+    };
+    const legBoundsById = {};
+
+    ROUTE_LEGS.forEach(leg => {
+      const layer = dayRouteLayers[leg.day];
+      const allLegCoords = [];
+      leg.segments.forEach(seg => {
+        seg.coords.forEach(c => allLegCoords.push(c));
+        const poly = L.polyline(seg.coords, {
+          color: seg.color,
+          weight: seg.weight,
+          opacity: 0.85,
+          dashArray: seg.dashArray || undefined,
+          lineJoin: 'round',
+          lineCap: 'round'
+        });
+        poly.bindTooltip(`<strong>${seg.label}</strong><br/>${leg.time} · ${leg.duration}`, {
+          sticky: true,
+          className: 'transit-tooltip',
+          direction: 'top'
+        });
+        poly.addTo(layer);
+        addArrowheads(seg.coords, seg.color, layer, seg.arrowAt);
+      });
+      legBoundsById[leg.id] = L.latLngBounds(allLegCoords);
+    });
+
+    // Subtle C/K Line LAX Airport link indicator (always subtle reference)
+    const laxLink = L.layerGroup().addTo(map);
+    L.polyline([[33.9500, -118.3783], [33.9282, -118.2380]], {
+      color: '#16a34a',
+      weight: 2.5,
+      opacity: 0.5,
+      dashArray: '5, 6'
+    }).bindTooltip('<strong>Metro C / K Line Link</strong><br/>LAX/Metro Transit Center ↔ Willowbrook/Rosa Parks (A Line transfer)', {
+      sticky: true,
+      className: 'transit-tooltip'
+    }).addTo(laxLink);
+
+    // Alternate Rail-Only Comparison Layer (hidden by default until toggled)
+    const altRailLayer = L.layerGroup();
+    L.polyline(ALT_RAIL_ROUTE.coords, {
+      color: ALT_RAIL_ROUTE.color,
+      weight: 4,
+      opacity: 0.9,
+      dashArray: '7, 8',
+      lineJoin: 'round'
+    }).bindTooltip(`<strong>${ALT_RAIL_ROUTE.label}</strong><br/>${ALT_RAIL_ROUTE.desc}`, {
+      sticky: true,
+      className: 'transit-tooltip'
+    }).addTo(altRailLayer);
+    addArrowheads(ALT_RAIL_ROUTE.coords, ALT_RAIL_ROUTE.color, altRailLayer, [0.22, 0.55, 0.82]);
+
+    const allBounds = L.latLngBounds(LOCATIONS.map(l => [l.lat, l.lng]));
+    const dayBounds = {
+      day1: L.latLngBounds(ROUTE_LEGS.filter(l => l.day === 'day1').flatMap(l => l.segments.flatMap(s => s.coords))),
+      day2: L.latLngBounds(ROUTE_LEGS.filter(l => l.day === 'day2').flatMap(l => l.segments.flatMap(s => s.coords))),
+      day3: L.latLngBounds(ROUTE_LEGS.filter(l => l.day === 'day3').flatMap(l => l.segments.flatMap(s => s.coords)))
+    };
+
+    // ---------- UI State & Controls ----------
+    let activeDay = 'all';
+    let showAltRail = false;
+    let searchQuery = '';
+
+    const sidebar = document.getElementById('sidebar');
+    const backdrop = document.getElementById('backdrop');
+    const tabTimelineBtn = document.getElementById('tabTimelineBtn');
+    const tabPlacesBtn = document.getElementById('tabPlacesBtn');
+    const timelinePanel = document.getElementById('timelinePanel');
+    const placesPanel = document.getElementById('placesPanel');
+    const timelineListEl = document.getElementById('timelineList');
+    const filterTogglesEl = document.getElementById('filterToggles');
+    const placesListEl = document.getElementById('placesList');
+    const visibleCountEl = document.getElementById('visibleCount');
+    const searchInput = document.getElementById('searchInput');
+    const clearSearchBtn = document.getElementById('clearSearchBtn');
+    const toggleAltRailBtn = document.getElementById('toggleAltRailBtn');
+
+    function isMobile() { return window.innerWidth <= 768; }
+    if (isMobile()) sidebar.classList.add('collapsed');
+
+    function setSidebarOpen(open) {
+      if (open) {
+        sidebar.classList.remove('collapsed');
+        if (isMobile()) backdrop.classList.add('visible');
+      } else {
+        sidebar.classList.add('collapsed');
+        backdrop.classList.remove('visible');
+      }
+      setTimeout(() => map.invalidateSize(), 260);
+    }
+
+    document.getElementById('toggleSidebarBtn').addEventListener('click', () => {
+      setSidebarOpen(sidebar.classList.contains('collapsed'));
+    });
+    backdrop.addEventListener('click', () => setSidebarOpen(false));
+
+    // Sidebar Tabs
+    function setTab(tab) {
+      if (tab === 'timeline') {
+        tabTimelineBtn.classList.add('border-slate-900', 'text-slate-900', 'bg-white');
+        tabTimelineBtn.classList.remove('border-transparent', 'text-slate-500');
+        tabPlacesBtn.classList.remove('border-slate-900', 'text-slate-900', 'bg-white');
+        tabPlacesBtn.classList.add('border-transparent', 'text-slate-500');
+        timelinePanel.classList.remove('hidden');
+        timelinePanel.classList.add('flex');
+        placesPanel.classList.add('hidden');
+        placesPanel.classList.remove('flex');
+      } else {
+        tabPlacesBtn.classList.add('border-slate-900', 'text-slate-900', 'bg-white');
+        tabPlacesBtn.classList.remove('border-transparent', 'text-slate-500');
+        tabTimelineBtn.classList.remove('border-slate-900', 'text-slate-900', 'bg-white');
+        tabTimelineBtn.classList.add('border-transparent', 'text-slate-500');
+        placesPanel.classList.remove('hidden');
+        placesPanel.classList.add('flex');
+        timelinePanel.classList.add('hidden');
+        timelinePanel.classList.remove('flex');
+      }
+    }
+    tabTimelineBtn.addEventListener('click', () => setTab('timeline'));
+    tabPlacesBtn.addEventListener('click', () => setTab('places'));
+
+    // Day-by-Day Filter Logic
+    const DAY_META = {
+      day1: { label: 'Day 1 — Tue, Jul 18', sub: 'Doubleheader: Badminton + Handball', accent: '#2563eb', soft: '#eff6ff', border: '#bfdbfe', text: '#1e40af' },
+      day2: { label: 'Day 2 — Wed, Jul 19', sub: "Carson Men's Hockey (Free AM on waterfront)", accent: '#0d9488', soft: '#f0fdfa', border: '#99f6e4', text: '#115e59' },
+      day3: { label: 'Day 3 — Thu, Jul 20', sub: 'Anaheim Transfer + Late Night Volleyball', accent: '#7c3aed', soft: '#f5f3ff', border: '#ddd6fe', text: '#5b21b6' }
+    };
+
+    function applyDayFilter(day, autoFit) {
+      activeDay = day;
+      document.querySelectorAll('.day-btn').forEach(btn => {
+        const d = btn.dataset.day;
+        btn.classList.remove('bg-slate-900', 'bg-blue-600', 'bg-teal-600', 'bg-purple-600', 'text-white');
+        if (d === 'all') btn.className = 'day-btn whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-slate-200 transition';
+        if (d === 'day1') btn.className = 'day-btn whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 transition';
+        if (d === 'day2') btn.className = 'day-btn whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100 transition';
+        if (d === 'day3') btn.className = 'day-btn whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 transition';
+
+        if (d === day) {
+          btn.classList.remove('bg-slate-100', 'text-slate-700', 'bg-blue-50', 'text-blue-700', 'border-blue-200', 'bg-teal-50', 'text-teal-700', 'border-teal-200', 'bg-purple-50', 'text-purple-700', 'border-purple-200');
+          if (d === 'all') btn.classList.add('bg-slate-900', 'text-white');
+          if (d === 'day1') btn.classList.add('bg-blue-600', 'text-white');
+          if (d === 'day2') btn.classList.add('bg-teal-600', 'text-white');
+          if (d === 'day3') btn.classList.add('bg-purple-600', 'text-white');
+        }
+      });
+
+      ['day1', 'day2', 'day3'].forEach(d => {
+        if (day === 'all' || day === d) {
+          if (!map.hasLayer(dayRouteLayers[d])) dayRouteLayers[d].addTo(map);
+        } else {
+          if (map.hasLayer(dayRouteLayers[d])) map.removeLayer(dayRouteLayers[d]);
+        }
+      });
+
+      if (autoFit) {
+        if (day === 'all') {
+          map.fitBounds(allBounds, { padding: [45, 45] });
+        } else if (dayBounds[day]) {
+          map.fitBounds(dayBounds[day], { padding: [55, 55] });
+        }
+      }
+
+      renderTimeline();
+    }
+
+    document.querySelectorAll('.day-btn').forEach(btn => {
+      btn.addEventListener('click', () => applyDayFilter(btn.dataset.day, true));
+    });
+
+    // Alt Rail-Only Comparison Toggle
+    toggleAltRailBtn.addEventListener('click', () => {
+      showAltRail = !showAltRail;
+      toggleAltRailBtn.setAttribute('aria-pressed', String(showAltRail));
+      if (showAltRail) {
+        altRailLayer.addTo(map);
+        toggleAltRailBtn.classList.remove('bg-red-50/60', 'text-red-700');
+        toggleAltRailBtn.classList.add('bg-red-600', 'text-white', 'border-red-600');
+        const b = L.latLngBounds(ALT_RAIL_ROUTE.coords);
+        map.fitBounds(b, { padding: [50, 50] });
+      } else {
+        map.removeLayer(altRailLayer);
+        toggleAltRailBtn.classList.add('bg-red-50/60', 'text-red-700');
+        toggleAltRailBtn.classList.remove('bg-red-600', 'text-white', 'border-red-600');
+      }
+      renderTimeline();
+    });
+
+    // Render Timeline Tab
+    function renderTimeline() {
+      const days = activeDay === 'all' ? ['day1', 'day2', 'day3'] : [activeDay];
+      const html = days.map(dayKey => {
+        const meta = DAY_META[dayKey];
+        const legs = ROUTE_LEGS.filter(l => l.day === dayKey);
+
+        const cards = legs.map(leg => {
+          const badges = leg.modes.map(m =>
+            `<span class="px-1.5 py-0.5 rounded text-[9.5px] font-bold" style="background:${m.bg};color:${m.color}">${m.label}</span>`
+          ).join('');
+
+          return `
+            <button type="button" data-leg="${leg.id}" data-focus="${leg.focusPin}"
+              class="timeline-card w-full text-left p-2.5 rounded-xl border border-slate-200 bg-white hover:border-slate-300 hover:shadow-sm transition space-y-1.5">
+              <div class="flex items-start justify-between gap-2">
+                <span class="text-[11.5px] font-bold text-slate-900 leading-snug">${leg.title}</span>
+              </div>
+              <div class="flex flex-wrap items-center gap-1">${badges}</div>
+              <div class="flex items-center justify-between text-[10.5px] font-medium text-slate-600">
+                <span>${leg.time}</span>
+                <span class="text-slate-400">&middot; ${leg.duration}</span>
+              </div>
+              <div class="text-[10.5px] font-semibold px-2 py-1 rounded-md" style="background:${meta.soft};color:${meta.text};">
+                ${leg.eventTime}
+              </div>
+              <p class="text-[10.5px] text-slate-500 leading-relaxed">${leg.summary}</p>
+            </button>
+          `;
+        }).join('');
+
+        const altCallout = (dayKey === 'day3') ? `
+          <div class="p-2.5 rounded-xl border border-dashed ${showAltRail ? 'border-red-400 bg-red-50' : 'border-red-200 bg-red-50/40'} text-[10.5px] text-red-900 leading-snug">
+            <div class="font-bold flex items-center justify-between gap-1 mb-0.5">
+              <span>Rail-Only Comparison (Union Station)</span>
+              <span class="text-[9.5px] px-1.5 py-0.5 rounded bg-white border border-red-200 text-red-700">${showAltRail ? 'Shown on map' : 'Toggle above'}</span>
+            </div>
+            <p class="text-red-800/90">A Line &rarr; Union Station &rarr; Metrolink OC Line &rarr; ARTIC takes ~1 hr 50 min–2 hr 20 min with luggage transfers, compared to ~40–50 min via one direct rideshare.</p>
+          </div>
+        ` : '';
+
+        return `
+          <section class="space-y-2">
+            <div class="px-2.5 py-1.5 rounded-lg border" style="background:${meta.soft};border-color:${meta.border};">
+              <div class="text-[11px] font-bold" style="color:${meta.text};">${meta.label}</div>
+              <div class="text-[10px] text-slate-600">${meta.sub}</div>
+            </div>
+            <div class="space-y-2">${cards}${altCallout}</div>
+          </section>
+        `;
+      }).join('');
+
+      timelineListEl.innerHTML = html;
+
+      timelineListEl.querySelectorAll('.timeline-card').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const legId = btn.dataset.leg;
+          const focusId = btn.dataset.focus;
+          const b = legBoundsById[legId];
+          if (b) {
+            map.fitBounds(b, { padding: [60, 60], maxZoom: 15 });
+          }
+          setTimeout(() => {
+            if (focusId && markerById[focusId]) {
+              markerById[focusId].openPopup();
+            }
+          }, 400);
+          if (isMobile()) setSidebarOpen(false);
+        });
+      });
+    }
+
+    // Render Places Tab Filters & List
+    function renderFilterToggles() {
+      const order = ['events', 'hotels', 'transit', 'pois'];
+      filterTogglesEl.innerHTML = order.map(catId => {
+        const cat = CATEGORIES[catId];
+        const count = LOCATIONS.filter(l => l.category === catId).length;
+        const active = activeCategories.has(catId);
+        return `
+          <button type="button" data-cat="${catId}"
+            class="filter-btn flex items-center justify-between gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-medium transition ${
+              active ? 'bg-white border-slate-300 text-slate-900 shadow-sm' : 'bg-slate-100/70 border-slate-200 text-slate-400 opacity-75'
+            }">
+            <span class="flex items-center gap-1.5 truncate">
+              <span class="toggle-dot" style="background:${active ? cat.color : '#cbd5e1'}"></span>
+              <span class="truncate">${cat.label}</span>
+            </span>
+            <span class="text-[10px] font-semibold px-1.5 rounded-full ${active ? 'bg-slate-100 text-slate-600' : 'bg-slate-200/70 text-slate-400'}">${count}</span>
+          </button>
+        `;
+      }).join('');
+
+      filterTogglesEl.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const catId = btn.dataset.cat;
+          if (activeCategories.has(catId)) {
+            activeCategories.delete(catId);
+            map.removeLayer(categoryLayers[catId]);
+          } else {
+            activeCategories.add(catId);
+            categoryLayers[catId].addTo(map);
+          }
+          renderFilterToggles();
+          renderPlacesList();
+        });
+      });
+    }
+
+    function renderPlacesList() {
+      const q = searchQuery.trim().toLowerCase();
+      const order = ['events', 'hotels', 'transit', 'pois'];
+      let totalShown = 0;
+
+      const html = order.map(catId => {
+        if (!activeCategories.has(catId)) return '';
+        const cat = CATEGORIES[catId];
+        const items = LOCATIONS.filter(l => {
+          if (l.category !== catId) return false;
+          if (!q) return true;
+          return (
+            l.name.toLowerCase().includes(q) ||
+            (l.subLabel && l.subLabel.toLowerCase().includes(q)) ||
+            l.address.toLowerCase().includes(q) ||
+            l.note.toLowerCase().includes(q) ||
+            (l.sport && l.sport.toLowerCase().includes(q))
+          );
+        });
+        if (!items.length) return '';
+        totalShown += items.length;
+
+        const rows = items.map(item => {
+          const accent = item.isSpecial ? '#7c3aed' : cat.color;
+          const metaPill = item.eventBadge
+            ? `<span class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded mt-1" style="background:${item.isSpecial ? '#f5f3ff' : '#fff1f2'};color:${item.isSpecial ? '#5b21b6' : '#9f1239'}">${item.eventBadge}</span>`
+            : item.rating
+              ? `<span class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 mt-1">&#9733; ${item.rating}/5</span>`
+              : item.badge
+                ? `<span class="inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 mt-1">${item.badge}</span>`
+                : '';
+
+          return `
+            <button type="button" data-id="${item.id}"
+              class="place-item w-full text-left px-2.5 py-2 rounded-lg hover:bg-slate-50 border border-transparent hover:border-slate-200 transition flex items-start gap-2 group">
+              <span class="toggle-dot mt-1.5" style="background:${accent}"></span>
+              <span class="min-w-0 flex-1">
+                <span class="block text-xs font-semibold text-slate-900 group-hover:text-sky-700 leading-snug">${item.name}</span>
+                ${item.subLabel ? `<span class="block text-[10px] text-slate-500 leading-tight mt-0.5">${item.subLabel}</span>` : ''}
+                ${metaPill}
+              </span>
+            </button>
+          `;
+        }).join('');
+
+        return `
+          <div>
+            <div class="flex items-center justify-between px-1.5 mb-1">
+              <h2 class="text-[10px] font-bold uppercase tracking-wider" style="color:${cat.textDark}">${cat.fullLabel}</h2>
+              <span class="text-[10px] text-slate-400 font-medium">${items.length}</span>
+            </div>
+            <div class="space-y-0.5">${rows}</div>
+          </div>
+        `;
+      }).join('');
+
+      placesListEl.innerHTML = html || `
+        <div class="text-center py-8 px-4">
+          <p class="text-xs font-medium text-slate-600">No matching places</p>
+          <p class="text-[11px] text-slate-400 mt-1">Try enabling another layer or clearing your search.</p>
+        </div>
+      `;
+      visibleCountEl.textContent = `${totalShown} location${totalShown === 1 ? '' : 's'} shown`;
+
+      placesListEl.querySelectorAll('.place-item').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.id;
+          const loc = LOCATIONS.find(l => l.id === id);
+          if (!loc) return;
+          if (!activeCategories.has(loc.category)) {
+            activeCategories.add(loc.category);
+            categoryLayers[loc.category].addTo(map);
+            renderFilterToggles();
+          }
+          const targetZoom = loc.category === 'hotels' || loc.category === 'pois' ? 16 : 15;
+          map.flyTo([loc.lat, loc.lng], Math.max(map.getZoom(), targetZoom), { duration: 0.7 });
+          setTimeout(() => markerById[id].openPopup(), 350);
+          if (isMobile()) setSidebarOpen(false);
+        });
+      });
+    }
+
+    document.getElementById('showAllLayersBtn').addEventListener('click', () => {
+      Object.keys(CATEGORIES).forEach(catId => {
+        activeCategories.add(catId);
+        if (!map.hasLayer(categoryLayers[catId])) categoryLayers[catId].addTo(map);
+      });
+      const toggleLinesEl = document.getElementById('toggleLines');
+      if (toggleLinesEl) { toggleLinesEl.checked = true; }
+      applyDayFilter(activeDay, false);
+      renderFilterToggles();
+      renderPlacesList();
+    });
+
+    document.getElementById('toggleLines').addEventListener('change', (e) => {
+      const show = e.target.checked;
+      ['day1', 'day2', 'day3'].forEach(d => {
+        if (show && (activeDay === 'all' || activeDay === d)) {
+          if (!map.hasLayer(dayRouteLayers[d])) dayRouteLayers[d].addTo(map);
+        } else {
+          if (map.hasLayer(dayRouteLayers[d])) map.removeLayer(dayRouteLayers[d]);
+        }
+      });
+      if (show) {
+        if (!map.hasLayer(laxLink)) laxLink.addTo(map);
+      } else {
+        if (map.hasLayer(laxLink)) map.removeLayer(laxLink);
+      }
+    });
+
+    searchInput.addEventListener('input', (e) => {
+      searchQuery = e.target.value;
+      clearSearchBtn.classList.toggle('hidden', !searchQuery);
+      renderPlacesList();
+    });
+    clearSearchBtn.addEventListener('click', () => {
+      searchQuery = '';
+      searchInput.value = '';
+      clearSearchBtn.classList.add('hidden');
+      renderPlacesList();
+      searchInput.focus();
+    });
+
+    // Quick-zoom buttons
+    const zoomBtns = document.querySelectorAll('.zoom-btn');
+    zoomBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        zoomBtns.forEach(b => {
+          b.classList.remove('bg-slate-800', 'text-white');
+          b.classList.add('bg-slate-100', 'text-slate-700');
+        });
+        btn.classList.remove('bg-slate-100', 'text-slate-700');
+        btn.classList.add('bg-slate-800', 'text-white');
+
+        const key = btn.dataset.zoom;
+        if (key === 'all') {
+          map.fitBounds(allBounds, { padding: [45, 45] });
+        } else {
+          const p = ZOOM_PRESETS[key];
+          map.flyTo(p.center, p.zoom, { duration: 0.8 });
+        }
+      });
+    });
+
+    // Basemap switcher
+    document.getElementById('basemapSelect').addEventListener('change', (e) => {
+      const next = BASEMAPS[e.target.value];
+      if (!next) return;
+      map.removeLayer(activeBasemap);
+      activeBasemap = next;
+      activeBasemap.addTo(map);
+    });
+
+    // Legend collapse / expand
+    const legendBox = document.getElementById('legendBox');
+    const showLegendBtn = document.getElementById('showLegendBtn');
+    document.getElementById('collapseLegendBtn').addEventListener('click', () => {
+      legendBox.classList.add('hidden');
+      legendBox.classList.remove('sm:block');
+      showLegendBtn.classList.remove('hidden');
+    });
+    showLegendBtn.addEventListener('click', () => {
+      legendBox.classList.remove('hidden');
+      legendBox.classList.add('sm:block');
+      showLegendBtn.classList.add('hidden');
+    });
+
+    window.addEventListener('resize', () => {
+      if (!isMobile()) backdrop.classList.remove('visible');
+      map.invalidateSize();
+    });
+
+    // Initial render
+    renderTimeline();
+    renderFilterToggles();
+    renderPlacesList();
+  </script>
+</body>
+</html>
